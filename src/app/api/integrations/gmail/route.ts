@@ -1,0 +1,102 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import {
+  env,
+  admin,
+  identity,
+  check,
+  ok,
+  fail,
+  Failure,
+  secret,
+} from "@/services/store";
+import { seal, open, exchange, sync } from "@/services/connectors";
+export async function POST(req: NextRequest) {
+  try {
+    check(req);
+    const { id } = await identity(req);
+    if (id.length !== 36) throw new Failure("Sign in to connect Gmail", 403);
+    const { op, pid, thread } = z
+      .object({
+        op: z.enum(["connect", "disconnect", "sync"]),
+        pid: z.uuid().optional(),
+        thread: z
+          .string()
+          .regex(/^[a-f0-9]{6,40}$/i)
+          .optional(),
+      })
+      .parse(await req.json());
+    if (op === "sync" && pid && thread) return ok(await sync(id, pid, thread));
+    if (op === "disconnect") {
+      const { error } = await admin()
+        .from("integrations")
+        .delete()
+        .eq("workspace_id", id)
+        .eq("provider", "gmail");
+      if (error) throw error;
+      return ok(true);
+    }
+    if (
+      !env.GOOGLE_CLIENT_ID ||
+      !env.GOOGLE_REDIRECT_URI ||
+      !env.GOOGLE_CLIENT_SECRET ||
+      !env.INTEGRATION_ENCRYPTION_KEY
+    )
+      throw new Failure("Gmail setup required");
+    const state = secret();
+    const res = ok(
+      "https://accounts.google.com/o/oauth2/v2/auth?" +
+        new URLSearchParams({
+          state,
+          client_id: env.GOOGLE_CLIENT_ID,
+          redirect_uri: env.GOOGLE_REDIRECT_URI,
+          response_type: "code",
+          scope:
+            "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose",
+          prompt: "select_account consent",
+          access_type: "offline",
+        }),
+    );
+    res.cookies.set("br-oauth", seal(id + ":" + state), {
+      httpOnly: true,
+      sameSite: "lax",
+      maxAge: 600,
+      secure: req.nextUrl.protocol === "https:",
+    });
+    return res;
+  } catch (e) {
+    return fail(e);
+  }
+}
+export async function GET(req: NextRequest) {
+  try {
+    const [id, state] = open(req.cookies.get("br-oauth")?.value || "").split(
+      ":",
+    );
+    const code = req.nextUrl.searchParams.get("code");
+    if (!state || state !== req.nextUrl.searchParams.get("state") || !code)
+      throw new Failure("Invalid OAuth callback", 403);
+    const tokens = await exchange({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: env.GOOGLE_REDIRECT_URI!,
+    });
+    if (!tokens.refresh_token)
+      throw new Failure("Reconnect and grant offline access");
+    const { error } = await admin()
+      .from("integrations")
+      .upsert({
+        workspace_id: id,
+        provider: "gmail",
+        secret: seal(tokens.refresh_token),
+      });
+    if (error) throw error;
+    const res = NextResponse.redirect(
+      new URL("/integrations", env.NEXT_PUBLIC_APP_URL),
+    );
+    res.cookies.delete("br-oauth");
+    return res;
+  } catch (e) {
+    return fail(e);
+  }
+}

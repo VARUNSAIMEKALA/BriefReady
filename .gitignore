@@ -1,0 +1,11 @@
+node_modules
+.next
+.env*
+!.env.example
+.briefready
+*.tsbuildinfo
+playwright-report
+test-results
+public/pdf.worker.min.mjs
+.venv/
+__pycache__/

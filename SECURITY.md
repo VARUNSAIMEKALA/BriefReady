@@ -1,0 +1,11 @@
+# Security and privacy
+
+Use fictional data in demo mode. This build is for local evaluation. Before handling real conversations, obtain permission, review the applicable provider terms, test tenant boundaries and configure retention.
+
+- Server routes verify a Supabase bearer token with getUser or derive the demo workspace from a random HttpOnly SameSite cookie. Project IDs alone confer no access. Review tokens carry an owner locator and 256 random bits. They expire in seven days and can be revoked. Anyone possessing a valid link can decide once. These are product records and do not certify identity.
+- Never include review URLs in analytics, public screenshots or third-party logs. Tokens are currently stored with the workspace in plaintext. Use hashed tokens and a redacted logging policy for production.
+- Service-role credentials bypass RLS. Restrict them to trusted infrastructure. User writes go through checked commands. OAuth refresh tokens use AES-256-GCM. Provider access can be removed in Google. Validate Meta signatures on unmodified request bodies.
+- The application uses JSON requests, same-site cookies, origin metadata checks, no-referrer, frame restrictions, server-side schemas, and React escaping. Rich text is constrained to paragraph text and basic marks. AI suggestions have no authority. Treat inputs, generated documents, uploaded files and external links as untrusted.
+- Rate limits and cache are process local. Request size checks use declared length. Configure a reverse proxy with enforced body, concurrency and rate limits. Add distributed quotas, CSP nonces, scanner isolation, MIME decoding, retention jobs, backup recovery, and audit alerts before wider use.
+- Demo data stays on the server after sign-out. Delete it in Settings before leaving or remove abandoned .briefready files administratively with the server stopped. Account deletion cascades through database records and tries to remove recorded storage assets. Clean up orphan files if a write fails after upload. Validate privacy, deletion and any backups separately.
+- The transcription endpoint should only reach a private worker. Test with synthetic files. Browser OCR may contact external asset hosts. Avoid confidential data in unvalidated file and AI workflows.

@@ -1,0 +1,410 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { create as store } from "zustand";
+import { toast } from "sonner";
+import {
+  Bell,
+  Menu,
+  Search,
+  Moon,
+  Sun,
+  Plus,
+  PanelLeft,
+  LayoutDashboard,
+  Inbox,
+  Folder,
+  Users,
+  Stars,
+  SlidersHorizontal,
+  ChartColumn,
+  Files,
+  ListChecks,
+  Stamp,
+  Workflow,
+  Plug,
+  Settings,
+  LogOut,
+  Maximize,
+} from "lucide-react";
+import { Brand } from "@/components/Brand";
+import { Button } from "@/components/ui/button";
+import { api, auth, Action, Context, Data, path } from "@/lib/client";
+import {
+  Overview,
+  Directory,
+  NewProject,
+  Operations,
+  Profile,
+} from "./Overview";
+import { Conversation, Requirements, Assistant } from "./Conversation";
+import dynamic from "next/dynamic";
+const Planning = dynamic(() => import("./Planning"));
+const Delivery = dynamic(() => import("./Delivery"));
+const links = [
+  ["Overview", "dashboard", LayoutDashboard],
+  ["Inbox", "inbox", Inbox],
+  ["Projects", "projects", Folder],
+  ["Clients", "clients", Users],
+  ["AI Assistant", "assistant", Stars],
+  ["Project Simulator", "simulator", SlidersHorizontal],
+  ["Analytics", "analytics", ChartColumn],
+  ["Documents", "documents", Files],
+  ["Tasks", "tasks", ListChecks],
+  ["Approvals", "approvals", Stamp],
+  ["Automations", "automations", Workflow],
+  ["Integrations", "integrations", Plug],
+  ["Settings", "settings", Settings],
+] as const;
+const useLayout = store<{ drawer: boolean; focus: boolean }>(() => ({
+  drawer: false,
+  focus: false,
+}));
+const tabs = [
+  "requirements",
+  "conversations",
+  "scope",
+  "estimation",
+  "risks",
+  "dependencies",
+  "history",
+  "documents",
+  "tasks",
+  "approvals",
+];
+export default function Workspace({ parts }: { parts: string[] }) {
+  const [client] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={client}>
+      <Shell parts={parts} />
+    </QueryClientProvider>
+  );
+}
+function Shell({ parts }: { parts: string[] }) {
+  const [raw, id, sub] = parts,
+    route = raw === "demo" ? "dashboard" : raw;
+  const query = useQueryClient(),
+    router = useRouter();
+  const {
+    data: w,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["workspace"],
+    queryFn: async () => {
+      if (raw === "demo") sessionStorage.setItem("mode", "demo");
+      return api<Data>({ op: raw === "demo" ? "demo" : "read" });
+    },
+    retry: false,
+    refetchInterval: 15000,
+  });
+  const [busy, wait] = useState(false),
+    [term, search] = useState(""),
+    { drawer, focus } = useLayout();
+  const palette = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+        e.preventDefault();
+        palette.current?.showModal();
+      }
+      if (e.key === "Escape")
+        useLayout.setState({ drawer: false, focus: false });
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  useEffect(() => {
+    if (!w || w.demo || !auth) return;
+    const db = auth,
+      channel = db
+        .channel("workspace")
+        .on(
+          "postgres_changes",
+          { schema: "public", table: "workspaces", event: "UPDATE" },
+          () => refetch(),
+        )
+        .subscribe();
+    return () => {
+      db.removeChannel(channel);
+    };
+  }, [w?.demo, refetch, w?.rev, w]);
+  if (!w)
+    return (
+      <main className="center paper stack">
+        <Brand />
+        {error ? (
+          <>
+            {error.message}
+            <Link href="/login">Sign in</Link>
+            <Link href="/demo">Explore demo</Link>
+            <button onClick={() => refetch()}>Retry</button>
+          </>
+        ) : (
+          <p role="status">Opening workspace…</p>
+        )}
+      </main>
+    );
+  const p =
+    id && route !== "settings"
+      ? w.projects.find((x) => x.id === id)
+      : w.projects[0];
+  const act: Action = async (input) => {
+    if (busy) return;
+    wait(true);
+    try {
+      const data = await api<Data>({ pid: p?.id, rev: w.rev, ...input });
+      if (!data) {
+        await auth?.auth.signOut();
+        router.replace("/");
+        return;
+      }
+      query.setQueryData(["workspace"], data);
+      if (input.op !== "seen") toast.success("Saved");
+      return data;
+    } catch (e) {
+      toast.error((e as Error).message);
+      await refetch();
+    } finally {
+      wait(false);
+    }
+  };
+  const pref = (key: string) =>
+    act({
+      op: "profile",
+      fields: { [key]: w.profile[key] === "yes" ? "no" : "yes" },
+    });
+  const dark = w.profile.dark === "yes",
+    collapsed = w.profile.collapsed === "yes";
+  const tab = route === "projects" ? sub || "requirements" : route;
+  const label = links.find((l) => l[1] === route)?.[0] || route;
+  const all = [
+    ...links.map(([n, s]) => [n, "/" + s]),
+    ...w.projects.flatMap((x) => [
+      [x.name + " · " + x.client, path(x)],
+      ...x.req.map((r) => [r.title, path(x)]),
+      ...x.messages.map((m) => [m.text, "/inbox/" + x.id]),
+    ]),
+  ];
+  const projectPage =
+    (route === "projects" && id) ||
+    ["assistant", "simulator", "documents", "tasks", "approvals"].includes(
+      route,
+    );
+  function content() {
+    if (route === "onboarding" || route === "settings")
+      return <Profile onboarding={route === "onboarding"} />;
+    if (route === "projects" && id === "new") return <NewProject />;
+    if (route === "dashboard" || route === "analytics")
+      return <Overview analytics={route === "analytics"} />;
+    if (["automations", "integrations", "notifications"].includes(route))
+      return <Operations route={route} />;
+    if (route === "clients" || (route === "projects" && !id))
+      return <Directory clients={route === "clients"} id={id} />;
+    if (!p)
+      return id ? (
+        <p>Project not found or access denied.</p>
+      ) : (
+        <Link href="/projects/new">Create your first project ↗</Link>
+      );
+    if (tab === "inbox" || tab === "conversations") return <Conversation />;
+    if (tab === "assistant") return <Assistant />;
+    if (tab === "requirements" || tab === "scope")
+      return <Requirements scope={tab === "scope"} />;
+    if (["documents", "tasks", "approvals"].includes(tab))
+      return <Delivery tab={tab} />;
+    if (
+      ["estimation", "simulator", "risks", "dependencies", "history"].includes(
+        tab,
+      )
+    )
+      return <Planning tab={tab} />;
+    return <p>Page not found</p>;
+  }
+  return (
+    <Context.Provider value={{ w, p: p!, act, busy }}>
+      <div
+        className={
+          "shell " +
+          (dark ? "dark " : "") +
+          (collapsed ? "collapsed " : "") +
+          (drawer ? "drawer " : "") +
+          (focus ? "focus" : "")
+        }
+      >
+        {drawer && (
+          <button
+            className="veil"
+            aria-label="Close navigation"
+            onClick={() => useLayout.setState({ drawer: false })}
+          />
+        )}
+        <aside onClick={() => useLayout.setState({ drawer: false })}>
+          <Brand />
+          <nav>
+            {links.map(([n, s, Icon], i) => (
+              <div key={n}>
+                {[0, 4, 7, 10].includes(i) && (
+                  <small>
+                    {
+                      (
+                        {
+                          0: "Workspace",
+                          4: "Intelligence",
+                          7: "Management",
+                          10: "System",
+                        } as Record<number, string>
+                      )[i]
+                    }
+                  </small>
+                )}
+                <Link
+                  title={n}
+                  href={"/" + s}
+                  className={s === route ? "active" : ""}
+                >
+                  <Icon size={18} />
+                  <span>{n}</span>
+                </Link>
+              </div>
+            ))}
+          </nav>
+          <Link href="/settings/profile" className="user">
+            <b>{(w.profile.name || "B")[0]}</b>
+            <span>
+              {w.profile.name || "My profile"}
+              <small>
+                {w.demo ? "Demo mode" : "Personal workspace"} ·{" "}
+                {w.projects.length} projects
+              </small>
+            </span>
+          </Link>
+        </aside>
+        <div className="work">
+          <div className="toolbar row">
+            <button
+              aria-label="Toggle sidebar"
+              className="desktop"
+              onClick={() => pref("collapsed")}
+            >
+              <PanelLeft />
+            </button>
+            <button
+              aria-label="Open navigation"
+              className="mobile"
+              onClick={() => useLayout.setState({ drawer: true, focus: false })}
+            >
+              <Menu />
+            </button>
+            <span className="desktop">{label}</span>
+            {w.demo && <span className="badge">Demo mode</span>}
+            <button
+              className="row search"
+              aria-label="Search"
+              onClick={() => palette.current?.showModal()}
+            >
+              <Search />
+              <span className="desktop">Search &nbsp; ⌘ K</span>
+            </button>
+            <Link aria-label="Notifications" href="/notifications">
+              <Bell />
+            </Link>
+            <button aria-label="Toggle theme" onClick={() => pref("dark")}>
+              {dark ? <Sun /> : <Moon />}
+            </button>
+            <button
+              className="desktop"
+              aria-label="Focus mode"
+              onClick={() => useLayout.setState({ focus: !focus })}
+            >
+              <Maximize />
+            </button>
+            <Button asChild>
+              <Link href="/projects/new">
+                <Plus />
+                New project
+              </Link>
+            </Button>
+            <button
+              aria-label="Sign out"
+              onClick={async () => {
+                if (w.demo) {
+                  await fetch("/api/logout", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                  });
+                } else await auth?.auth.signOut();
+                router.replace("/");
+              }}
+            >
+              <LogOut />
+            </button>
+          </div>
+          <main className="workspace stack" aria-busy={busy}>
+            {projectPage && p && (
+              <>
+                <div className="row spread">
+                  <h1>{p.name}</h1>
+                  <select
+                    aria-label="Switch project"
+                    value={p.id}
+                    onChange={(e) =>
+                      router.push(
+                        route === "projects"
+                          ? "/projects/" + e.target.value + "/" + tab
+                          : "/" + route + "/" + e.target.value,
+                      )
+                    }
+                  >
+                    {w.projects.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <nav className="tabs row">
+                  {tabs.map((t) => (
+                    <Link
+                      key={t}
+                      className={tab === t ? "selected" : ""}
+                      href={path(p, t)}
+                    >
+                      {t}
+                    </Link>
+                  ))}
+                </nav>
+              </>
+            )}
+            <div key={p?.id + tab} className="stack">
+              {content()}
+            </div>
+          </main>
+        </div>
+        <dialog ref={palette}>
+          <input
+            aria-label="Search workspace"
+            placeholder="Search projects, messages and tools"
+            onChange={(e) => search(e.target.value)}
+          />
+          {all
+            .filter(([n]) => n.toLowerCase().includes(term.toLowerCase()))
+            .slice(0, 12)
+            .map(([n, url], i) => (
+              <Link key={i} href={url} onClick={() => palette.current?.close()}>
+                {n}
+              </Link>
+            ))}
+          <button onClick={() => palette.current?.close()}>Close</button>
+        </dialog>
+      </div>
+    </Context.Provider>
+  );
+}
