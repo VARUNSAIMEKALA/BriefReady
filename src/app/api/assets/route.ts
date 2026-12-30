@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   try {
     check(req);
     const { id, role } = await identity(req),
-      w = await load(id);
+      w = await load(id, false, "", false);
     if (!["owner", "admin"].includes(role))
       throw new Failure("Insufficient permissions", 403);
     const token = (await jsonBody(req)).id;

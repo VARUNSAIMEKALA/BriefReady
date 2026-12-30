@@ -17,6 +17,7 @@ import {
 } from "@/lib/engine";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { toast } from "sonner";
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { ReactFlow, Controls, Background, Position } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -118,9 +119,10 @@ function Graph() {
 }
 function History() {
   const { p, w, act } = useWork(),
-    [index, set] = useState(p.history.length - 1);
-  const a = p.history[index],
+    [index, set] = useState(Math.max(0, p.history.length - 1));
+  const a = p.history[index] || p.history.at(-1),
     prev = p.history[index - 1];
+  if (!a) return <p>No history recorded yet.</p>;
   return (
     <div className="card stack">
       <h2>Project replay · v{a.version}</h2>
@@ -165,6 +167,7 @@ function History() {
 function PricingView({ simulation }: { simulation: boolean }) {
   const { p, w, act } = useWork(),
     [pricing, set] = useState(p.pricing),
+    [scenarioName, nameScenario] = useState(""),
     [selected, toggle] = useState(
       included(p)
         .filter(deliverable)
@@ -186,11 +189,17 @@ function PricingView({ simulation }: { simulation: boolean }) {
   const c = estimate(hours, pricing),
     fmt = (n: number) => money(n, p.currency);
   const end = finish(settings, c.days);
+  const seenNames = new Map<string, number>();
+  const uniqueLabel = (raw: string) => {
+    const count = (seenNames.get(raw) || 0) + 1;
+    seenNames.set(raw, count);
+    return count > 1 ? raw + " (" + count + ")" : raw;
+  };
   const series = [
-    { name: "Current", ...cost(p) },
-    { name: "What if", ...c },
+    { name: uniqueLabel("Current"), ...cost(p) },
+    { name: uniqueLabel("What if"), ...c },
     ...p.scenarios.map((s) => ({
-      name: s.name,
+      name: uniqueLabel(s.name),
       ...estimate(s.hours, s.pricing),
     })),
   ];
@@ -341,20 +350,48 @@ function PricingView({ simulation }: { simulation: boolean }) {
                   }
                 />
               </label>
+              <label>
+                Scenario name
+                <input
+                  maxLength={120}
+                  placeholder={"Scenario " + (p.scenarios.length + 1)}
+                  value={scenarioName}
+                  onChange={(e) => nameScenario(e.target.value)}
+                />
+              </label>
               {p.scenarios.map((s, i) => (
-                <div key={i}>
+                <div className="row spread" key={i}>
                   {s.settings && (
                     <button
                       onClick={() => {
-                        toggle(s.selected || []);
+                        const activeIds = new Set(rows.map((r) => r.id));
+                        const savedIds = s.selected || [];
+                        const kept = savedIds.filter((id) => activeIds.has(id));
+                        const pruned = savedIds.length - kept.length;
+                        toggle(kept);
                         set(s.pricing);
                         update(schedule.parse(s.settings));
+                        nameScenario(s.name);
+                        if (pruned > 0)
+                          toast.info(
+                            pruned +
+                              " previously selected module(s) are no longer active and were removed from selection.",
+                          );
                       }}
                     >
                       Load {s.name} · {s.hours} h saved · recalculates using
                       current modules
                     </button>
                   )}
+                  <button
+                    aria-label={"Delete " + s.name}
+                    onClick={() => {
+                      if (confirm("Delete " + s.name + "?"))
+                        act({ op: "deleteScenario", hours: i });
+                    }}
+                  >
+                    Delete
+                  </button>
                 </div>
               ))}
             </>
@@ -370,15 +407,19 @@ function PricingView({ simulation }: { simulation: boolean }) {
           )}
           <Button
             disabled={!valid}
-            onClick={() =>
-              act({
+            onClick={async () => {
+              const saved = await act({
                 op: simulation ? "scenario" : "price",
                 pricing,
-                selected,
+                selected: selected.filter((id) =>
+                  rows.some((r) => r.id === id),
+                ),
                 fields: settings,
-                name: "Scenario " + (p.scenarios.length + 1),
-              })
-            }
+                name:
+                  scenarioName.trim() || "Scenario " + (p.scenarios.length + 1),
+              });
+              if (saved && simulation) nameScenario("");
+            }}
           >
             {simulation ? "Save scenario" : "Save estimate"}
           </Button>

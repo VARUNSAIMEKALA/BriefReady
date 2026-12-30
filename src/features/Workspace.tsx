@@ -37,6 +37,7 @@ import {
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import { api, Action, Context, Data, path } from "@/lib/client";
+import { shortcutHint } from "@/lib/engine";
 import {
   Overview,
   Directory,
@@ -114,8 +115,35 @@ function Shell({ parts }: { parts: string[] }) {
   });
   const [busy, wait] = useState(false),
     [term, search] = useState(""),
+    [localDark, setLocalDark] = useState<string | null>(() => {
+      try {
+        return typeof window !== "undefined"
+          ? localStorage.getItem("br-pref-dark")
+          : null;
+      } catch {
+        return null;
+      }
+    }),
+    [localCollapsed, setLocalCollapsed] = useState<string | null>(() => {
+      try {
+        return typeof window !== "undefined"
+          ? localStorage.getItem("br-pref-collapsed")
+          : null;
+      } catch {
+        return null;
+      }
+    }),
     { drawer, focus } = useLayout();
   const palette = useRef<HTMLDialogElement>(null);
+  const dark =
+    localDark !== null ? localDark === "yes" : w?.profile.dark === "yes";
+  const collapsed =
+    localCollapsed !== null
+      ? localCollapsed === "yes"
+      : w?.profile.collapsed === "yes";
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
@@ -193,13 +221,19 @@ function Shell({ parts }: { parts: string[] }) {
       wait(false);
     }
   };
-  const pref = (key: string) =>
-    act({
-      op: "profile",
-      fields: { [key]: w.profile[key] === "yes" ? "no" : "yes" },
-    });
-  const dark = w.profile.dark === "yes",
-    collapsed = w.profile.collapsed === "yes";
+  const pref = (key: "dark" | "collapsed") => {
+    const next =
+      (key === "dark" ? dark : collapsed) ? "no" : "yes";
+    try {
+      localStorage.setItem("br-pref-" + key, next);
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (key === "dark") setLocalDark(next);
+    else setLocalCollapsed(next);
+    if (w.role === "owner")
+      return act({ op: "profile", fields: { [key]: next } });
+  };
   const tab = route === "projects" ? sub || "requirements" : route;
   const label = links.find((l) => l[1] === route)?.[0] || route;
   const all = [
@@ -217,7 +251,12 @@ function Shell({ parts }: { parts: string[] }) {
     );
   function content() {
     if (route === "onboarding" || route === "settings")
-      return <Profile onboarding={route === "onboarding"} />;
+      return (
+        <Profile
+          onboarding={route === "onboarding"}
+          section={route === "settings" ? id : undefined}
+        />
+      );
     if (route === "projects" && id === "new") return <NewProject />;
     if (route === "dashboard" || route === "analytics")
       return <Overview analytics={route === "analytics"} />;
@@ -328,7 +367,11 @@ function Shell({ parts }: { parts: string[] }) {
               <Search />
               <span className="desktop">
                 Search &nbsp;{" "}
-                {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl+K"}
+                {shortcutHint(
+                  typeof navigator !== "undefined"
+                    ? navigator.platform || navigator.userAgent
+                    : "",
+                )}
               </span>
             </button>
             <Link aria-label="Notifications" href="/notifications">

@@ -18,6 +18,7 @@ import {
 } from "@/services/store";
 import { analyse, compose } from "@/services/ai";
 import {
+  DOCUMENT_KINDS,
   create,
   questions,
   blockers,
@@ -58,7 +59,8 @@ export async function POST(req: NextRequest) {
       (await unchanged(who.id, c.rev))
     )
       return ok({ unchanged: true });
-    const w = await load(who.id, who.role === "owner", who.email);
+    let w = await load(who.id, who.role === "owner", who.email, op !== "read");
+    let saved = false;
     if (op !== "read") {
       if (w.rev !== c.rev)
         throw new Failure("Workspace changed. Refresh and retry.", 409);
@@ -176,29 +178,63 @@ export async function POST(req: NextRequest) {
           if (
             !last?.sender ||
             last.id !== id ||
-            p.messages.some((m) => m.out && m.text === text && m.delivery)
+            p.messages.some(
+              (m) =>
+                m.out &&
+                m.text === text &&
+                m.delivery &&
+                (m.delivery.startsWith("Submitting") || m.replyTo === last.id),
+            )
           )
             throw new Failure(
               "Confirm the latest conversation and check previous delivery",
               409,
             );
-          ingest(w, p, text, c.channel, true);
+          const pendingExternal = "pending:" + uid();
+          ingest(w, p, text, c.channel, true, pendingExternal);
           const sent = p.messages.at(-1)!;
+          const sentId = sent.id;
+          sent.replyTo = last.id;
           sent.delivery = "Submitting · verify with provider before retry";
           await save(who.id, w);
+          const persistOutcome = async (
+            delivery: string,
+            label: string,
+            externalId?: string,
+          ) => {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              try {
+                const targetProject = w.projects.find((x) => x.id === c.pid);
+                const targetMsg = targetProject?.messages.find(
+                  (m) => m.id === sentId,
+                );
+                if (targetProject && targetMsg) {
+                  if (externalId) targetMsg.external = externalId;
+                  targetMsg.delivery = delivery;
+                  record(w, targetProject, label, false);
+                }
+                await save(who.id, w);
+                return;
+              } catch (err) {
+                if (err instanceof Failure && err.status === 409 && attempt < 2) {
+                  w = await load(who.id, false, who.email, true);
+                  continue;
+                }
+                throw err;
+              }
+            }
+          };
           try {
-            sent.external = await deliver(who.id, p, c.channel, text);
-            sent.delivery = "Submitted";
+            const externalId = await deliver(who.id, p, c.channel, text);
+            await persistOutcome("Submitted", "Message submitted", externalId);
+            saved = true;
           } catch {
-            sent.delivery = "Unconfirmed";
-            event("Delivery not confirmed");
-            await save(who.id, w);
+            await persistOutcome("Unconfirmed", "Delivery not confirmed");
             throw new Failure(
               "Delivery not confirmed. Check provider before retry.",
               502,
             );
           }
-          event("Message submitted");
         } else if (op === "ask" && text) {
           await compose(w, p, text);
           event("Assistant query");
@@ -327,6 +363,15 @@ export async function POST(req: NextRequest) {
             pricing: c.pricing,
           });
           event("Scenario saved");
+        } else if (op === "deleteScenario") {
+          if (
+            !Number.isInteger(c.hours) ||
+            c.hours < 0 ||
+            c.hours >= p.scenarios.length
+          )
+            throw new Failure("Scenario not found", 404);
+          p.scenarios.splice(c.hours, 1);
+          event("Scenario deleted");
         } else if (op === "restore") {
           const old = p.history.find((h) => h.version === Number(id));
           if (!old) throw new Failure("Unknown version");
@@ -341,11 +386,13 @@ export async function POST(req: NextRequest) {
             }),
           );
           p.documentId = uid();
+          p.docSource = "Restored draft v" + id;
           if (p.doc)
             p.documents.push({
               id: p.documentId,
               kind: p.kind,
               doc: p.doc,
+              docSource: p.docSource,
               rich: p.rich,
               at: Date.now(),
               scope: p.version + 1,
@@ -353,6 +400,11 @@ export async function POST(req: NextRequest) {
             });
           record(w, p, "Restored draft v" + id);
         } else if (op === "generate" || op === "document") {
+          if (
+            name &&
+            !(DOCUMENT_KINDS as readonly string[]).includes(name)
+          )
+            throw new Failure("Unsupported document type");
           p.rich = op === "generate" ? undefined : c.rich;
           if (
             p.rich &&
@@ -379,11 +431,13 @@ export async function POST(req: NextRequest) {
               throw new Failure("Reopen the active document", 409);
             p.documentId ??= uid();
             p.doc = text;
+            p.docSource = p.docSource || "Manual draft";
           }
           p.documents.push({
             id: p.documentId!,
             kind: p.kind,
             doc: p.doc,
+            docSource: p.docSource,
             rich: p.rich,
             version:
               p.documents.filter((d) => d.id === p.documentId).length + 1,
@@ -402,6 +456,7 @@ export async function POST(req: NextRequest) {
           if (!item) throw new Failure("Document missing");
           p.documentId = id;
           p.doc = item.doc;
+          p.docSource = item.docSource || "Saved version";
           p.rich = item.rich;
           p.kind = item.kind;
           record(w, p, "Restored document for review");
@@ -424,10 +479,12 @@ export async function POST(req: NextRequest) {
             );
           if (!p.doc) {
             p.doc = generate(p, p.currency);
+            p.docSource = "Reviewed template";
             p.documentId = uid();
             p.documents.push({
               id: p.documentId,
               doc: p.doc,
+              docSource: p.docSource,
               kind: p.kind,
               at: Date.now(),
               scope: p.version + 1,
@@ -503,14 +560,14 @@ export async function POST(req: NextRequest) {
         else if (op === "seen") p.unread = false;
         else throw new Failure("Invalid action");
       }
-      await save(who.id, w);
+      if (!saved) await save(who.id, w);
     }
     if (who.role === "viewer" || who.role === "member") {
       for (const project of w.projects)
-        for (const link of project.links) {
-          link.token = "private-" + link.version;
+        project.links.forEach((link, idx) => {
+          link.token = "private-" + link.version + "-" + idx;
           delete link.asset;
-        }
+        });
     }
     const res = ok({
       ...w,
@@ -518,6 +575,10 @@ export async function POST(req: NextRequest) {
       workspaceId: who.id,
       baseUrl: env.NEXT_PUBLIC_APP_URL || "",
       local: who.id.length === 64,
+      aiLimits: {
+        requests: Number(env.AI_DAILY_REQUEST_LIMIT || 30),
+        tokens: Number(env.AI_DAILY_TOKEN_LIMIT || 100000),
+      },
       providers: {
         Gemini: !!env.GEMINI_API_KEY,
         Gmail: !!(

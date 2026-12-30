@@ -1,7 +1,10 @@
 import { createContext, useContext } from "react";
 import { Project, Workspace } from "./engine";
 import type { Input } from "./commands";
-export type Data = Workspace & { providers: Record<string, boolean> };
+export type Data = Workspace & {
+  providers: Record<string, boolean>;
+  aiLimits?: { requests: number; tokens: number };
+};
 export type Action = (input: Input) => Promise<Data | undefined>;
 export const Context = createContext<{
   w: Data;

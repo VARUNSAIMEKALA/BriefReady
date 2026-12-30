@@ -98,6 +98,7 @@ export async function load(
   id: string,
   create = false,
   email = "",
+  forWrite = true,
 ): Promise<Workspace> {
   if (local()) {
     if (!/^[a-f0-9]{64}$/.test(id)) throw new Failure("Not found", 404);
@@ -113,7 +114,7 @@ export async function load(
       const stored = data._stored;
       delete data._stored;
       const w = normalize(data);
-      if (stored) previous.set(w, structuredClone(w));
+      if (stored && forWrite) previous.set(w, structuredClone(w));
       return w;
     }
   }
@@ -124,32 +125,41 @@ export async function load(
     timezone: "Asia/Kolkata",
     currency: "INR",
   };
-  await save(id, w);
+  try {
+    await save(id, w);
+  } catch (e) {
+    if (e instanceof Failure && e.status === 409)
+      return load(id, false, email, forWrite);
+    throw e;
+  }
   return w;
 }
 export async function save(id: string, w: Workspace) {
-  const rev = w.rev++;
+  const rev = w.rev;
+  const nextRev = rev + 1;
+  const next: Workspace = { ...w, rev: nextRev };
   const conflict = new Failure("Workspace changed. Refresh and retry.", 409);
   if (local()) {
     const db = localDB();
     const result = rev
       ? db
           .prepare("UPDATE workspace SET rev=?,data=? WHERE id=? AND rev=?")
-          .run(w.rev, JSON.stringify(w), id, rev)
+          .run(nextRev, JSON.stringify(next), id, rev)
       : db
           .prepare("INSERT OR IGNORE INTO workspace VALUES(?,?,?)")
-          .run(id, w.rev, JSON.stringify(w));
+          .run(id, nextRev, JSON.stringify(next));
     if (!result.changes) throw conflict;
   } else {
     const { data, error } = await admin().rpc("br_save", {
       owner_id: id,
       expected: rev,
-      payload: workspacePatch(w, previous.get(w)),
+      payload: workspacePatch(next, previous.get(w)),
     });
     if (error) throw error;
     if (!data) throw conflict;
-    previous.set(w, structuredClone(w));
+    previous.set(w, structuredClone(next));
   }
+  w.rev = nextRev;
 }
 export async function remove(id: string, w: Workspace) {
   if (local()) {

@@ -94,7 +94,9 @@ export async function POST(req: NextRequest) {
       httpOnly: true,
       sameSite: "lax",
       maxAge: 600,
-      secure: req.nextUrl.protocol === "https:",
+      secure: env.NEXT_PUBLIC_APP_URL
+        ? env.NEXT_PUBLIC_APP_URL.startsWith("https:")
+        : req.nextUrl.protocol === "https:",
     });
     return res;
   } catch (e) {
@@ -102,19 +104,36 @@ export async function POST(req: NextRequest) {
   }
 }
 export async function GET(req: NextRequest) {
+  const base = env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
   try {
-    const [id, state] = open(req.cookies.get("br-oauth")?.value || "").split(
-      ":",
-    );
+    if (req.nextUrl.searchParams.get("error")) {
+      const denied = NextResponse.redirect(
+        new URL("/integrations?gmail=denied", base),
+      );
+      denied.cookies.delete("br-oauth");
+      return denied;
+    }
+    const rawCookie = req.cookies.get("br-oauth")?.value || "";
+    if (!rawCookie)
+      throw new Failure("Invalid or expired OAuth state. Reconnect Gmail.", 403);
+    let opened = "";
+    try {
+      opened = open(rawCookie);
+    } catch {
+      throw new Failure("Invalid or expired OAuth state. Reconnect Gmail.", 403);
+    }
+    const [id, state] = opened.split(":");
     if ((await identity(req)).id !== id)
       throw new Failure("Account changed", 403);
     const code = req.nextUrl.searchParams.get("code");
     if (!state || state !== req.nextUrl.searchParams.get("state") || !code)
       throw new Failure("Invalid OAuth callback", 403);
+    if (!env.GOOGLE_REDIRECT_URI)
+      throw new Failure("Gmail setup required", 500);
     const tokens = await exchange({
       grant_type: "authorization_code",
       code,
-      redirect_uri: env.GOOGLE_REDIRECT_URI!,
+      redirect_uri: env.GOOGLE_REDIRECT_URI,
     });
     if (!tokens.refresh_token)
       throw new Failure("Reconnect and grant offline access");
@@ -127,7 +146,7 @@ export async function GET(req: NextRequest) {
       });
     if (error) throw error;
     const res = NextResponse.redirect(
-      new URL("/integrations", env.NEXT_PUBLIC_APP_URL),
+      new URL("/integrations?gmail=connected", base),
     );
     res.cookies.delete("br-oauth");
     return res;

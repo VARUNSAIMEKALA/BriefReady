@@ -2,7 +2,26 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { env, Failure, admin, load, save } from "./store";
 import { ingest, record, Project } from "@/lib/engine";
 import { analyse } from "./ai";
-const key = () => Buffer.from(env.INTEGRATION_ENCRYPTION_KEY || "", "base64");
+const key = () => {
+  const bytes = Buffer.from(env.INTEGRATION_ENCRYPTION_KEY || "", "base64");
+  if (bytes.length !== 32)
+    throw new Failure(
+      "Invalid INTEGRATION_ENCRYPTION_KEY (expected 32 base64 bytes)",
+      500,
+    );
+  return bytes;
+};
+export function isSensitiveEmail(text: string) {
+  return (
+    /\b(?:otp|one[- ]time(?: pass)?code|verification code|security code)\b[^\n]{0,20}\b\d{4,8}\b/i.test(
+      text,
+    ) ||
+    /\bpassword\s*(?::|=|\bis\b)\s*(?!(?:reset|change|recovery|policy|manager|hashing|hashed|encrypted|required|optional|stored|masked|strength|protection|minimum)\b)\S+/i.test(
+      text,
+    ) ||
+    /\b(?:bank statement|cvv\s*(?::|=|\bis\b)\s*\d{3,4})\b/i.test(text)
+  );
+}
 export function seal(text: string) {
   const iv = randomBytes(12),
     cipher = createCipheriv("aes-256-gcm", key(), iv);
@@ -159,13 +178,7 @@ export async function sync(
     const sender = from.match(/<([^<>]+)>/)?.[1] || from;
     if (sender.toLowerCase() !== email.toLowerCase()) continue;
     const text = plain(m.payload).trim();
-    if (
-      !text ||
-      /\b(otp|password|one.time code|bank statement|verification code)\b/i.test(
-        text,
-      )
-    )
-      continue;
+    if (!text || isSensitiveEmail(text)) continue;
     if (text.length > 30000)
       throw new Failure(
         "Message too long. Import a reviewed excerpt manually.",
@@ -197,12 +210,20 @@ export async function deliver(
   );
   if (!last?.sender)
     throw new Failure("Import a verified client message first");
-  if (channel === "Gmail" && last.thread && last.reference) {
+  if (channel === "Gmail" && last.thread) {
+    const cleanSender = last.sender.replace(/[\r\n]/g, " ");
+    const cleanSubject = (last.subject || "").replace(/[\r\n]/g, " ").trim();
+    const subject = cleanSubject
+      ? /^re:/i.test(cleanSubject)
+        ? cleanSubject
+        : "Re: " + cleanSubject
+      : "";
     const raw = [
-      "To: " + last.sender,
-      "Subject: " + (last.subject || ""),
-      "In-Reply-To: " + last.reference,
-      "References: " + last.reference,
+      "To: " + cleanSender,
+      ...(subject ? ["Subject: " + subject] : []),
+      ...(last.reference
+        ? ["In-Reply-To: " + last.reference, "References: " + last.reference]
+        : []),
       "Content-Type: text/plain; charset=utf-8",
       "",
       text,
@@ -247,7 +268,7 @@ export function gmailReply(
     draft ? { message } : message,
   );
 }
-const graph = "https://graph.facebook.com/" + env.META_GRAPH_VERSION + "/";
+const graph = () => "https://graph.facebook.com/" + env.META_GRAPH_VERSION + "/";
 export async function whatsappStatus() {
   if (
     !env.WHATSAPP_ACCESS_TOKEN ||
@@ -256,7 +277,7 @@ export async function whatsappStatus() {
   )
     throw new Failure("Configure WhatsApp Business");
   return call(
-    graph + env.WHATSAPP_PHONE_NUMBER_ID + "?fields=id",
+    graph() + env.WHATSAPP_PHONE_NUMBER_ID + "?fields=id",
     env.WHATSAPP_ACCESS_TOKEN,
   );
 }
@@ -271,7 +292,7 @@ export function whatsappReply(
   if (!template && Date.now() - lastInbound >= 86400000)
     throw new Failure("Approved template required");
   return call(
-    graph + env.WHATSAPP_PHONE_NUMBER_ID + "/messages",
+    graph() + env.WHATSAPP_PHONE_NUMBER_ID + "/messages",
     env.WHATSAPP_ACCESS_TOKEN,
     {
       messaging_product: "whatsapp",
@@ -287,7 +308,7 @@ export function whatsappReply(
 }
 export async function media(id: string) {
   const token = env.WHATSAPP_ACCESS_TOKEN!;
-  const meta = await call(graph + encodeURIComponent(id), token);
+  const meta = await call(graph() + encodeURIComponent(id), token);
   const url = new URL(meta.url);
   if (
     url.protocol !== "https:" ||

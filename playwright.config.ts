@@ -1,6 +1,13 @@
 import { defineConfig } from "@playwright/test";
 import { existsSync } from "node:fs";
-const baseURL = "http://localhost:3100";
+const port = process.env.PW_PORT || "3100";
+const baseURL = "http://127.0.0.1:" + port;
+const executablePath = [
+  process.env.CHROMIUM_PATH,
+  "/usr/bin/chromium",
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+].find((candidate) => candidate && existsSync(candidate));
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 120000,
@@ -9,14 +16,13 @@ export default defineConfig({
   use: {
     baseURL,
     launchOptions: {
-      executablePath: existsSync("/usr/bin/chromium")
-        ? "/usr/bin/chromium"
-        : undefined,
+      executablePath,
     },
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "npm run start -- -p 3100",
+    command:
+      "node node_modules/next/dist/bin/next start -p " + port + " -H 127.0.0.1",
     url: baseURL,
     reuseExistingServer: false,
     env: {

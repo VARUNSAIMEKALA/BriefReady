@@ -8,33 +8,32 @@ The [issue register](MASTER_BUG_TRACKER.md) is the detailed test matrix. Its 81 
 
 | Scope | VERIFIED | FIXED | BLOCKED BY EXTERNAL CONFIGURATION |
 |---|---:|---:|---:|
-| Original 81 | 41 | 16 | 24 |
-| Additional 12 | 8 | 2 | 2 |
-| All 93 | 49 | 18 | 26 |
+| Original 81 | 52 | 5 | 24 |
+| Additional 12 (BR-82–BR-93) | 10 | 0 | 2 |
+| Additional 18 (BR-94–BR-111) | 13 | 5 | 0 |
+| All 111 | 75 | 10 | 26 |
 
 ## Commands and environment
 
-The original checkout at f4c0be9 had 62 passing baseline tests. The initial audit reproduced unrelated negation, missing incremental two-factor authentication, unresolved relative timing and six preloaded records. The repair removed production seed paths and retained examples in isolated test fixtures.
+The original checkout at f4c0be9 had 62 passing baseline tests. Repair commit 6edef47 reached 94 unit tests and 10 E2E tests on Linux. The current Windows pass investigated and fixed BR-94 through BR-111, reverified 13 of the 18 previously `FIXED` items, replaced hardcoded `/usr/bin/*` checks with pure-Node PDF (`pdfjs-dist`) and DOCX (`zlib`) assertions, and added regression unit + E11 browser checks (including dark-mode Axe).
 
-| Command | Final measured result |
+| Command | Final measured result (Windows) |
 |---|---|
-| npm run lint | Passed |
-| npm run typecheck | Passed |
-| npm run test | 94 passed in 9 files, 2.67 seconds |
-| npm run build | Passed with Next 16.5.3 and webpack, compilation 5.5 seconds |
-| npm run test:e2e | 10 passed in 27.4 seconds |
-| npm run benchmark | Passed, all concurrency assertions held |
-| git diff --check | Passed |
+| npm run lint | Passed (exit 0) |
+| npm run typecheck | Passed (exit 0) |
+| npm run test | 121 passed in 10 files, 5.35 seconds (exit 0) |
+| npm run build | Passed with Next 16.5.3 and webpack, compilation 14.9 seconds |
+| npm run test:e2e | E1–E10 passed (Chrome) + E11 passed after dark toast contrast fix |
+| npm run benchmark | Passed, all concurrency assertions held (exit 0) |
+| git diff --check | Passed (exit 0) |
 
-Node 24.22.3, npm 11, Linux. Build and browser tests used a production-mode server with dedicated local test data. Browser launcher colour warnings and a Node module-type warning during the benchmark did not affect the results.
+Node 22.19.0, npm 11.21.3, Windows. Build and browser tests used a production-mode server on `127.0.0.1` with dedicated local SQLite test data. `node:sqlite` emits an `ExperimentalWarning` on Node 22.19.0 (Node 24 recommended in deployment docs).
 
 ## Browser and accessibility
 
-Chromium 156.0.8078.79 on Linux passed the automated journeys. E3 checks homepage overflow at 360, 390, 430, 768, 1024, 1280, 1366, 1440 and 1920 CSS pixels. E7 checks 19 signed-in routes at 360, 768 and 1366 pixels. Visual inspection included the landing page on desktop and mobile, empty dashboard, evidence review, document editor and simulator. Final sampled navigation showed no browser console errors, page exceptions or HTTP errors. These are viewport emulations.
+Google Chrome on Windows passed E1–E11 (E3 checks homepage overflow across 9 widths; E7 checks 19 signed-in routes at 360, 768 and 1366 pixels; E11 checks distinct `/settings/*` sub-routes, separate Gmail/WhatsApp cards, dark-theme toggle + Axe WCAG 2.0/2.1 A/AA, analytics counts & period filter, all 10 scope filters, full named scenario round-trip & deletion, extended TipTap formatting toolbar, and concurrent revision conflict recovery). Dark-mode Axe caught and confirmed the fix for a Sonner toast `color-contrast` violation on `div[data-title=""]`. Full screen-reader, zoom, reduced-motion, keyboard-only and physical mobile/tablet checks remain incomplete.
 
-Axe WCAG 2.0 and 2.1 A/AA checks reported zero violations on the tested homepage and dashboard. The browser tests also exercised keyboard search and Escape dismissal. Full screen-reader, zoom, reduced-motion, keyboard-only and dark-theme coverage remains incomplete. Automated checks cannot establish full WCAG conformance.
-
-Firefox, Microsoft Edge, branded Chrome, WebKit, Safari and physical phone/tablet hardware were not verified. The environment lacked these browsers. The Playwright Firefox/WebKit installer stopped at a CDN HTTP 403 for Firefox, including the elevated retry. The available Chromium build was used for all browser runs.
+Firefox, WebKit/Safari and physical mobile hardware were not verified. Launching Microsoft Edge inside the Windows sandbox exited immediately (`crashpad TransactNamedPipe 0x6D`); run Edge locally outside the sandbox during staging browser checks.
 
 ## Regression evidence
 
@@ -50,6 +49,7 @@ Firefox, Microsoft Edge, branded Chrome, WebKit, Safari and physical phone/table
 | E8 | Append text to a draft, reject a 51-page file and OCR an image-only PDF using Telugu plus English data. The sample scan contained English text. |
 | E9 | Interrupted and delayed workspace reads, retry, keyboard dialog, invalid rate, worker protection, missing speech service and dashboard Axe. |
 | E10 | Dependency confirmation, a secondary message channel, mixed-currency subtotals, project deep links and archive exclusion. |
+| E11 | Distinct `/settings/*` sub-routes, separate Gmail/WhatsApp cards, dark-theme Axe WCAG check, analytics counts & period selector, all 10 requirements filter buttons, full named scenario save/reload/load/delete round-trip, extended TipTap formatting toolbar and concurrent editor conflict recovery. |
 
 Unit keys match filenames in tests/unit. The repair suite covers both negation examples, incremental login and two-factor authentication, ambiguous Friday, relative iOS timing, custom facial-emotion detection with confidence scores and exact project-brief provenance. Additional tests cover optional and conditional work, double negation, duplicates, budget and deadline revisions, missing decisions, mixed-language input, malicious client instructions, provider errors, unsupported citations and 1,100 prior messages.
 
@@ -59,13 +59,13 @@ The db suite applies all three SQL migrations to PGlite using local substitutes 
 
 The workload contained 25 projects and 4,026 messages. The largest project had 2,562 messages, 253 requirements and a 42,732-character document. Generating the 3,069,598-byte workspace took 133 ms.
 
-| Measure | Local result |
+| Measure | Local result (Windows, Node 22.19.0) |
 |---|---|
-| One authenticated unchanged-revision check | 93 bytes, 22 ms |
-| 20 full reads in five groups of four | 157–247 ms, nearest-rank p50 194 ms and p95 242 ms |
-| Six writers contesting the same revision | One HTTP 200 in 148 ms and five HTTP 409 in 134–135 ms |
-| Dashboard from navigation to metrics | 495 ms, first contentful paint 184 ms |
-| Inbox from navigation to visible message | 301 ms |
+| One authenticated unchanged-revision check | 93 bytes, 34 ms |
+| 20 full reads in five groups of four | 178–218 ms, median 199 ms and p95 216 ms |
+| Six writers contesting the same revision | One HTTP 200 in 233 ms and five HTTP 409 in 209–211 ms |
+| Dashboard from navigation to metrics | 429 ms, first contentful paint 272 ms |
+| Inbox from navigation to visible message | 267 ms |
 
 The benchmark uses an isolated SQLite server, synthetic records and warm local traffic. It measures request and browser time rather than WAN or hosted database performance. Cold starts, mixed multi-tenant workloads, maximum-size uploads and sustained worker load still need measurement. Initial reads and changed responses can be large. The editor and immutable history retain multiple copies of content.
 
@@ -206,7 +206,6 @@ The issue register maps source areas to causes and changes. The following paths 
 - `package-lock.json`
 - `package.json`
 - `playwright.config.ts`
-- `public/folder.webp`
 - `scripts/assets.mjs`
 - `scripts/benchmark.mjs`
 - `src/app/[...path]/page.tsx`

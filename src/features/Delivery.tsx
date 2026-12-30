@@ -1,4 +1,4 @@
-import { plainContent, richText } from "@/lib/content";
+import { canonicalJson, plainContent, richText } from "@/lib/content";
 import { useEffect, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -6,25 +6,10 @@ import { DndContext, useDraggable, useDroppable } from "@dnd-kit/core";
 import { toast } from "sonner";
 import Link from "next/link";
 import { api, useWork, date, values, path } from "@/lib/client";
-import { stages, blockers, Task } from "@/lib/engine";
+import { DOCUMENT_KINDS, stages, blockers, Task } from "@/lib/engine";
 import { Button } from "@/components/ui/button";
 import { Exports, Preview } from "./Exports";
-const kinds = [
-  "Project Brief",
-  "Software Requirements Specification",
-  "Business Requirements Document",
-  "Project Proposal",
-  "Quotation",
-  "Development Roadmap",
-  "User Stories",
-  "Acceptance Criteria",
-  "Test Cases",
-  "Functional Requirements",
-  "Non-Functional Requirements",
-  "Scope Agreement Draft",
-  "Change Request Report",
-  "Meeting Summary",
-];
+const kinds = DOCUMENT_KINDS;
 function Editor() {
   const { p, act, busy, w } = useWork(),
     [name, set] = useState(p.kind),
@@ -57,7 +42,9 @@ function Editor() {
     },
   });
   const saved =
-    text.trim() === p.doc && JSON.stringify(rich) === JSON.stringify(p.rich);
+    text.trim() === p.doc &&
+    canonicalJson(rich ?? plainContent(text.trim())) ===
+      canonicalJson(p.rich ?? plainContent(p.doc));
   const conflict = base !== p.version || initial !== p.documentId;
   async function save() {
     const next = await act({
@@ -168,8 +155,22 @@ function Editor() {
           <button onClick={() => editor?.chain().focus().toggleItalic().run()}>
             Italic
           </button>
+          <button
+            onClick={() => editor?.chain().focus().toggleUnderline().run()}
+          >
+            Underline
+          </button>
+          <button onClick={() => editor?.chain().focus().toggleStrike().run()}>
+            Strike
+          </button>
+          <button onClick={() => editor?.chain().focus().toggleCode().run()}>
+            Code
+          </button>
           <button onClick={() => editor?.chain().focus().undo().run()}>
             Undo
+          </button>
+          <button onClick={() => editor?.chain().focus().redo().run()}>
+            Redo
           </button>
           <button onClick={() => show(!preview)}>
             {preview ? "Edit" : "Preview"}
@@ -344,8 +345,11 @@ export default function Delivery({ tab }: { tab: string }) {
         rich={p.rich}
       />
       <small>
-        {w.baseUrl || "Using current origin"} · Localhost links only work on
-        this machine.
+        {w.baseUrl || "Using current origin"}
+        {!w.baseUrl ||
+        /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(w.baseUrl)
+          ? " · Localhost links only work on this machine."
+          : ""}
       </small>
       {blockers(p).length > 0 && (
         <details open>
@@ -379,11 +383,11 @@ export default function Delivery({ tab }: { tab: string }) {
           </h3>
           <small>
             {a.time
-              ? date(a.time)
+              ? date(a.time, w.profile.timezone)
               : a.version !== p.version
                 ? "Outdated"
                 : a.expires
-                  ? "Expires " + date(a.expires)
+                  ? "Expires " + date(a.expires, w.profile.timezone)
                   : "Revoked"}
           </small>
           {a.comment}

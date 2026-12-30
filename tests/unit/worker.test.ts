@@ -88,3 +88,48 @@ it("processes retried texts only once", async () => {
     at: 1000000,
   });
 });
+it("guards invalid timestamps and deduplicates replayed status/media events", async () => {
+  const w = init(),
+    p = create(w, "Media", "Client");
+  const mediaJob = {
+    id: "job-media",
+    attempts: 0,
+    external_id: "wa-img-1:in",
+    payload: {
+      pid: p.id,
+      message: { from: "sender", type: "image" },
+    },
+  };
+  const textJob = {
+    id: "job-text",
+    attempts: 0,
+    external_id: "wa-txt-1:in",
+    payload: {
+      pid: p.id,
+      message: { from: "sender", timestamp: "not-a-number", text: { body: "Hi" } },
+    },
+  };
+  const makeQuery = (job: object) => {
+    const q = {
+      update: vi.fn().mockReturnThis(),
+      lt: vi.fn().mockReturnThis(),
+      lte: vi.fn().mockReturnThis(),
+      gte: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      select: vi.fn((fields) => (fields === "id" ? { data: [{}] } : q)),
+      limit: () => ({ data: [job] }),
+    };
+    return q;
+  };
+  db.load.mockResolvedValue(w);
+  db.from.mockReturnValue(makeQuery(mediaJob));
+  await POST(req());
+  const eventCountAfterFirst = w.events.length;
+  await POST(req());
+  expect(w.events.length).toBe(eventCountAfterFirst);
+
+  db.from.mockReturnValue(makeQuery(textJob));
+  await POST(req());
+  expect(Number.isFinite(p.messages.at(-1)!.at)).toBe(true);
+});

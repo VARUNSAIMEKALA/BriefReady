@@ -623,3 +623,112 @@ test("archived pipeline, channel filters, dependency decisions and shared inputs
   await expect(page.locator(".metrics")).toContainText("$6,600");
   await expect(page.locator(".metrics")).not.toContainText("₹");
 });
+test("settings sub-routes, dark theme axe, analytics counts, scenario round-trip and conflict recovery", async ({
+  page,
+}) => {
+  const { post, rev, pid } = await prepare(page.request);
+  const initial = await post({ op: "read" });
+  const a = await post({
+    op: "review",
+    id: initial.projects[0].req[0].id,
+    pid,
+    text: "Accepted",
+    rev,
+  });
+  await post({ op: "generate", rev: a.rev, pid });
+
+  // Settings sub-routes render distinct sections and show AI limits
+  await page.goto("/settings/profile");
+  await expect(page.getByText("Personal details")).toBeVisible();
+  await expect(page.getByText("Security & data")).toBeHidden();
+  await page.goto("/settings/usage");
+  await expect(page.getByText(/AI requests · 0 \/ 30/)).toBeVisible();
+  await page.goto("/settings/security");
+  await expect(page.getByRole("button", { name: "Export data" })).toBeVisible();
+
+  // Separate Gmail and WhatsApp cards on Integrations
+  await page.goto("/integrations");
+  const gmailCard = page.locator(".card", {
+    has: page.getByRole("heading", { name: "Gmail", exact: true }),
+  });
+  const waCard = page.locator(".card", {
+    has: page.getByRole("heading", { name: "WhatsApp Business", exact: true }),
+  });
+  await expect(gmailCard).toBeVisible();
+  await expect(waCard).toBeVisible();
+  await expect(gmailCard).not.toContainText("WhatsApp Business");
+
+  // Dark theme toggle persists html[data-theme="dark"] and passes Axe
+  await page.getByRole("button", { name: "Toggle theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const darkAxe = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(
+    darkAxe.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Toggle theme" }).click();
+
+  // Analytics route counts and period selector
+  await page.goto("/analytics");
+  await expect(page.getByText("Approved projects · 0 / 1")).toBeVisible();
+  await expect(page.getByText("Manual").locator("..")).toContainText("1");
+  await page.getByLabel("Activity period").selectOption("7");
+  await expect(page.getByText("Approved projects · 0 / 1")).toBeVisible();
+
+  // Requirements/Scope filter buttons operate without error
+  await page.goto("/projects/" + pid + "/requirements");
+  for (const label of [
+    "Pending",
+    "Accepted",
+    "Rejected",
+    "Replaced",
+    "Future",
+    "Clarify",
+    "Negotiate",
+    "Ambiguous",
+    "Excluded",
+    "All",
+  ]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+  }
+
+  // Full named scenario save, reload, load, and delete round-trip
+  await page.goto("/simulator/" + pid);
+  await page.getByLabel("Scenario name").fill("Rush launch");
+  await page.getByLabel("Holidays · YYYY-MM-DD, comma separated").fill("2027-01-26");
+  await page.getByLabel("Hourly rate").fill("1500");
+  await page.getByRole("button", { name: "Save scenario" }).click();
+  await expect(page.getByText(/Load Rush launch/)).toBeVisible();
+  await page.reload();
+  await page.getByText(/Load Rush launch/).click();
+  await expect(page.getByLabel("Hourly rate")).toHaveValue("1500");
+  await expect(
+    page.getByLabel("Holidays · YYYY-MM-DD, comma separated"),
+  ).toHaveValue("2027-01-26");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Delete Rush launch" }).click();
+  await expect(page.getByText(/Load Rush launch/)).toBeHidden();
+
+  // Editor extended marks & concurrent revision conflict preserves unsaved text
+  await page.goto("/projects/" + pid + "/documents");
+  const editor = page.locator(".ProseMirror");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Unsaved local edit");
+  await expect(page.getByRole("button", { name: "Underline" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Strike" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Code" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redo" })).toBeVisible();
+  const latest = await post({ op: "read" });
+  await post({
+    op: "message",
+    pid,
+    rev: latest.rev,
+    text: "Concurrent client update.",
+  });
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("status")).toContainText(/Save failed|Project changed/);
+  await expect(editor).toContainText("Unsaved local edit");
+  await expect(page.getByRole("button", { name: "Copy unsaved text" })).toBeVisible();
+});

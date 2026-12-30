@@ -1,7 +1,12 @@
 import { redirect, notFound } from "next/navigation";
 import Workspace from "@/features/Workspace";
 import { Auth, Portal, Legal } from "@/features/Public";
-import { account, local, supabaseReady } from "@/services/account";
+import {
+  account,
+  local,
+  supabaseMissing,
+  supabaseReady,
+} from "@/services/account";
 import { z } from "zod";
 export default async function Page({
   params,
@@ -30,6 +35,7 @@ export default async function Page({
         <Auth
           route={route}
           mode={local() ? "local" : supabaseReady() ? "supabase" : "missing"}
+          missing={local() ? [] : supabaseMissing()}
         />
       );
     }

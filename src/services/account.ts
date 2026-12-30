@@ -5,12 +5,15 @@ import { mkdirSync } from "node:fs";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 const e = process.env;
-export const supabaseReady = () =>
-  Boolean(
-    e.NEXT_PUBLIC_SUPABASE_URL &&
-    e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY &&
-    e.SUPABASE_SERVICE_ROLE_KEY,
-  );
+export const supabaseMissing = () =>
+  (
+    [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+    ] as const
+  ).filter((name) => !e[name]);
+export const supabaseReady = () => supabaseMissing().length === 0;
 export const local = () =>
   !e.VERCEL && !e.NEXT_PUBLIC_SUPABASE_URL && e.BR_LOCAL_AUTH === "true";
 export async function sessionClient() {

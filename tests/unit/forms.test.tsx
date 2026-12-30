@@ -51,4 +51,15 @@ it("separates unconfigured Gmail from connected accounts", () => {
   expect((screen.getByText("connect") as HTMLButtonElement).disabled).toBe(
     true,
   );
+  expect(screen.getByText("WhatsApp Business")).toBeTruthy();
+});
+it("names missing Supabase environment keys when partially configured", () => {
+  render(
+    <Auth
+      route="login"
+      mode="missing"
+      missing={["SUPABASE_SERVICE_ROLE_KEY"]}
+    />,
+  );
+  expect(screen.getByText(/SUPABASE_SERVICE_ROLE_KEY/)).toBeTruthy();
 });

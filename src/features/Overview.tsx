@@ -236,19 +236,20 @@ export function Overview({ analytics }: { analytics: boolean }) {
             ))}
         </div>
       </div>
-      <div className="card">
-        <h2>Activity</h2>
-        {w.events.slice(0, 6).map((e, i) => (
-          <Link
-            className="item"
-            href={"/projects/" + e.pid + "/history"}
-            key={i}
-          >
-            {e.label}
-            <small>{date(e.at, w.profile.timezone)}</small>
-          </Link>
-        ))}
-      </div>
+        <div className="card">
+          <h2>Activity</h2>
+          {w.events.slice(0, 6).map((e, i) => (
+            <Link
+              className="item"
+              href={"/projects/" + e.pid + "/history"}
+              key={i}
+            >
+              {e.label}
+              <small>{date(e.at, w.profile.timezone)}</small>
+            </Link>
+          ))}
+          {!w.events.length && <small>No recent activity</small>}
+        </div>
     </>
   );
 }
@@ -501,10 +502,25 @@ const steps = [
   ["Communication", "language", "workingHours", "limit", "followHours"],
   ["Integrations"],
 ];
-export function Profile({ onboarding }: { onboarding: boolean }) {
+const settingsTabs = [
+  ["All", "/settings", ""],
+  ["Profile", "/settings/profile", "profile"],
+  ["Workspace", "/settings/workspace", "workspace"],
+  ["Preferences", "/settings/preferences", "preferences"],
+  ["Security", "/settings/security", "security"],
+  ["Usage", "/settings/usage", "usage"],
+] as const;
+export function Profile({
+  onboarding,
+  section,
+}: {
+  onboarding: boolean;
+  section?: string;
+}) {
   const { w, act } = useWork(),
     [step, set] = useState(0),
     router = useRouter();
+  const isOwner = !w.role || w.role === "owner";
   const defaults: Record<string, string> = {
     rate: "1000",
     team: "1",
@@ -516,6 +532,20 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
     followHours: "24",
     weekdays: "12345",
   };
+  const visibleSteps = onboarding
+    ? [steps[step]]
+    : section === "profile"
+      ? steps.slice(0, 3)
+      : section === "workspace"
+        ? steps.slice(3, 5)
+        : section === "preferences"
+          ? [steps[4]]
+          : section === "security" || section === "usage"
+            ? []
+            : steps;
+  const showData =
+    !onboarding && (!section || ["preferences", "security", "usage"].includes(section));
+  const showTeam = !onboarding && (!section || section === "workspace") && !w.local;
   return (
     <>
       <h1>
@@ -523,169 +553,226 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
           ? "Set up your workspace · " + (step + 1) + "/6"
           : "Settings"}
       </h1>
-      <form
-        key={step}
-        className="card stack wide"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const fields = values(e.currentTarget);
-          if (fields.timezone) {
-            try {
-              new Intl.DateTimeFormat("en", { timeZone: fields.timezone });
-            } catch {
-              return alert("Use an IANA timezone");
-            }
-          }
-          if (onboarding && step === 5) fields.onboarded = "yes";
-          if ((await act({ op: "profile", fields })) && onboarding) {
-            if (step === 5) router.push("/dashboard");
-            else set(step + 1);
-          }
-        }}
-      >
-        {(onboarding ? [steps[step]] : steps).map(([title, ...keys]) => (
-          <section key={title} className="stack">
-            <h2>{title}</h2>
-            {keys.map((k) => (
-              <label key={k}>
-                {(
-                  {
-                    rate: "Hourly rate",
-                    team: "Team size",
-                    day: "Hours per day",
-                    limit: "Follow-up limit",
-                    followHours: "Reminder delay in hours",
-                    weekdays:
-                      "Working days (0 Sunday to 6 Saturday, e.g. 12345)",
-                    photo: "Photo URL",
-                    workingHours: "Working hours",
-                  } as Record<string, string>
-                )[k] || k}
-                {k === "currency" ? (
-                  <select name={k} defaultValue={w.profile[k] || defaults[k]}>
-                    {["INR", "EUR", "GBP", "USD"].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    required={["name", "team", "rate", "day", "limit"].includes(
-                      k,
-                    )}
-                    type={
-                      ["team", "day", "rate", "limit", "followHours"].includes(
-                        k,
-                      )
-                        ? "number"
-                        : "text"
-                    }
-                    min={1}
-                    max={
-                      (
-                        {
-                          team: 100,
-                          day: 24,
-                          rate: 100000,
-                          limit: 100,
-                          followHours: 720,
-                        } as Record<string, number>
-                      )[k]
-                    }
-                    name={k}
-                    defaultValue={w.profile[k] ?? defaults[k]}
-                  />
-                )}
-              </label>
-            ))}
-            {!keys.length && (
-              <Link href="/integrations">Optional connector setup ↗</Link>
-            )}
-          </section>
-        ))}
-        <Button>{onboarding && step < 5 ? "Continue" : "Save profile"}</Button>
-      </form>
       {!onboarding && (
-        <div className="card stack wide">
-          <h2>Data & usage</h2>
-          <label>
-            <input
-              type="checkbox"
-              checked={w.profile.ai !== "off"}
-              onChange={(e) =>
-                act({
-                  op: "profile",
-                  fields: { ai: e.target.checked ? "on" : "off" },
-                })
+        <nav className="tabs row" aria-label="Settings sections">
+          {settingsTabs.map(([label, href, key]) => (
+            <Link
+              key={href}
+              href={href}
+              className={(section || "") === key ? "selected" : ""}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {visibleSteps.length > 0 && (
+        <form
+          key={onboarding ? step : section || "all"}
+          className="card stack wide"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const fields = values(e.currentTarget);
+            if (fields.timezone) {
+              try {
+                new Intl.DateTimeFormat("en", { timeZone: fields.timezone });
+              } catch {
+                return alert("Use an IANA timezone");
               }
-            />{" "}
-            Use configured AI for project content
-          </label>
-          {!w.local && (
-            <>
-              <small>
-                Workspace ID · {w.workspaceId} · {w.role}
-              </small>
-              <form
-                className="stack"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const f = values(e.currentTarget);
-                  await act({ op: "member", text: f.role, id: f.member });
-                }}
-              >
-                <label>
-                  Supabase user UUID
-                  <input name="member" required />
+            }
+            if (onboarding && step === 5) fields.onboarded = "yes";
+            if ((await act({ op: "profile", fields })) && onboarding) {
+              if (step === 5) router.push("/dashboard");
+              else set(step + 1);
+            }
+          }}
+        >
+          {visibleSteps.map(([title, ...keys]) => (
+            <section key={title} className="stack">
+              <h2>{title}</h2>
+              {keys.map((k) => (
+                <label key={k}>
+                  {(
+                    {
+                      rate: "Hourly rate",
+                      team: "Team size",
+                      day: "Hours per day",
+                      limit: "Follow-up limit",
+                      followHours: "Reminder delay in hours",
+                      weekdays:
+                        "Working days (0 Sunday to 6 Saturday, e.g. 12345)",
+                      photo: "Photo URL",
+                      workingHours: "Working hours",
+                    } as Record<string, string>
+                  )[k] || k}
+                  {k === "currency" ? (
+                    <select
+                      disabled={!isOwner}
+                      name={k}
+                      defaultValue={w.profile[k] || defaults[k]}
+                    >
+                      {["INR", "EUR", "GBP", "USD"].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      disabled={!isOwner}
+                      required={["name", "team", "rate", "day", "limit"].includes(
+                        k,
+                      )}
+                      pattern={k === "weekdays" ? "[0-6]+" : undefined}
+                      type={
+                        ["team", "day", "rate", "limit", "followHours"].includes(
+                          k,
+                        )
+                          ? "number"
+                          : "text"
+                      }
+                      min={1}
+                      max={
+                        (
+                          {
+                            team: 100,
+                            day: 24,
+                            rate: 100000,
+                            limit: 100,
+                            followHours: 720,
+                          } as Record<string, number>
+                        )[k]
+                      }
+                      name={k}
+                      defaultValue={w.profile[k] ?? defaults[k]}
+                    />
+                  )}
                 </label>
-                <select aria-label="Role" name="role">
-                  <option>viewer</option>
-                  <option>member</option>
-                  <option>admin</option>
-                  <option>remove</option>
-                </select>
-                <Button>Update access</Button>
-              </form>
-              <button
-                onClick={() => {
-                  const id = prompt(
-                    "Workspace UUID or blank for personal workspace",
-                  );
-                  if (id !== null) {
-                    sessionStorage.setItem("team", id);
-                    location.reload();
-                  }
-                }}
-              >
-                Switch workspace
-              </button>
+              ))}
+              {!keys.length && (
+                <Link href="/integrations">Optional connector setup ↗</Link>
+              )}
+            </section>
+          ))}
+          <Button disabled={!isOwner}>
+            {onboarding && step < 5 ? "Continue" : "Save profile"}
+          </Button>
+          {!isOwner && (
+            <small>Only the workspace owner can edit profile settings.</small>
+          )}
+        </form>
+      )}
+      {showTeam && (
+        <div className="card stack wide">
+          <h2>Team access</h2>
+          <small>
+            Workspace ID · {w.workspaceId} · {w.role}
+          </small>
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = values(e.currentTarget);
+              await act({ op: "member", text: f.role, id: f.member });
+            }}
+          >
+            <label>
+              Supabase user UUID
+              <input name="member" required disabled={!isOwner} />
+            </label>
+            <select aria-label="Role" name="role" disabled={!isOwner}>
+              <option>viewer</option>
+              <option>member</option>
+              <option>admin</option>
+              <option>remove</option>
+            </select>
+            <Button disabled={!isOwner}>Update access</Button>
+          </form>
+          <button
+            onClick={() => {
+              const id = prompt(
+                "Workspace UUID or blank for personal workspace",
+              );
+              if (id !== null) {
+                sessionStorage.setItem("team", id);
+                location.reload();
+              }
+            }}
+          >
+            Switch workspace
+          </button>
+        </div>
+      )}
+      {showData && (
+        <div className="card stack wide">
+          <h2>
+            {section === "usage"
+              ? "Usage"
+              : section === "security"
+                ? "Security & data"
+                : "Data & usage"}
+          </h2>
+          {(!section || section === "preferences") && (
+            <label>
+              <input
+                type="checkbox"
+                disabled={!isOwner}
+                checked={w.profile.ai !== "off"}
+                onChange={(e) =>
+                  act({
+                    op: "profile",
+                    fields: { ai: e.target.checked ? "on" : "off" },
+                  })
+                }
+              />{" "}
+              Use configured AI for project content
+            </label>
+          )}
+          {(!section || section === "usage") && (
+            <>
+              <p>
+                AI requests · {w.profile.requests || 0} /{" "}
+                {w.aiLimits?.requests ?? 30}
+              </p>
+              <p>
+                Estimated token budget used · {w.profile.tokens || 0} /{" "}
+                {w.aiLimits?.tokens ?? 100000}
+                {w.profile.usageDay ? " · " + w.profile.usageDay : ""}
+              </p>
             </>
           )}
-
-          <p>
-            AI requests · {w.profile.requests || 0} / Estimated token budget
-            used · {w.profile.tokens || 0}
-          </p>
-          <div className="actions">
-            <button
-              onClick={() =>
-                download(new Blob([JSON.stringify(w)]), "workspace.json")
-              }
-            >
-              Export data
-            </button>
-            <button
-              onClick={() => {
-                if (
-                  confirm(
-                    "Permanently delete your account and all workspace records?",
-                  )
-                )
-                  act({ op: "delete" });
-              }}
-            >
-              Delete account
-            </button>
-          </div>
+          {(!section || section === "security") && (
+            <>
+              {!w.local && (
+                <small>
+                  Workspace ID · {w.workspaceId} · {w.role}
+                </small>
+              )}
+              <div className="actions">
+                <button
+                  onClick={() =>
+                    download(new Blob([JSON.stringify(w)]), "workspace.json")
+                  }
+                >
+                  Export data
+                </button>
+                <button
+                  disabled={!isOwner}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Permanently delete your account and all workspace records?",
+                      )
+                    )
+                      act({ op: "delete" });
+                  }}
+                >
+                  Delete account
+                </button>
+              </div>
+              {!isOwner && (
+                <small>Only the workspace owner can delete the workspace.</small>
+              )}
+            </>
+          )}
         </div>
       )}
     </>
@@ -714,6 +801,7 @@ export function Operations({ route }: { route: string }) {
           ))}
         </div>
         <Gmail />
+        <WhatsApp />
         <Jobs />{" "}
       </>
     );
@@ -775,6 +863,9 @@ export function Operations({ route }: { route: string }) {
               <small>{date(e.at, w.profile.timezone)}</small>
             </Link>
           ))}
+        {!w.events.some((e) => !unread || !e.read) && (
+          <small>No notifications</small>
+        )}
       </div>
     </>
   );
@@ -867,7 +958,9 @@ function Gmail() {
             }}
           />
         </label>
-        <Button disabled={busy || w.local || !w.providers.Gmail}>
+        <Button
+          disabled={busy || w.local || !w.providers.Gmail || w.role !== "owner"}
+        >
           Find client threads
         </Button>
       </form>
@@ -930,7 +1023,6 @@ function Gmail() {
           </Button>
         </form>
       )}
-      <WhatsApp />
       {w.events
         .filter((e) => e.label.startsWith("Gmail sync"))
         .slice(0, 5)
@@ -1004,7 +1096,7 @@ function WhatsApp() {
     }
   }
   return (
-    <>
+    <div className="card stack">
       <h2>WhatsApp Business</h2>
       <p role="status">{status}</p>
       <p>
@@ -1033,6 +1125,6 @@ function WhatsApp() {
           </button>
         </div>
       ))}
-    </>
+    </div>
   );
 }

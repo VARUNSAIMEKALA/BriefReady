@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -161,8 +161,14 @@ try {
   assert.equal(writes.filter((r) => r[0] === 409).length, 5);
   assert.equal(writes.filter((r) => r[0] === 200).length, 1);
   console.log({ reads: times, medianMs: times[9], p95Ms: times[18], writes });
+  const executablePath = [
+    process.env.CHROMIUM_PATH,
+    "/usr/bin/chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  ].find((candidate) => candidate && existsSync(candidate));
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+    executablePath,
   });
   const page = await browser.newPage();
   await page

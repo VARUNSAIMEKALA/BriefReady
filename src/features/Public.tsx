@@ -19,7 +19,15 @@ export function Legal({ route }: { route: string }) {
   );
 }
 import { useSearchParams } from "next/navigation";
-export function Auth({ route, mode }: { route: string; mode: string }) {
+export function Auth({
+  route,
+  mode,
+  missing = [],
+}: {
+  route: string;
+  mode: string;
+  missing?: string[];
+}) {
   const login = route === "login",
     sign = route === "signup",
     forgot = route === "forgot-password",
@@ -40,7 +48,8 @@ export function Auth({ route, mode }: { route: string; mode: string }) {
         "auth",
       );
       if (data.next) {
-        localStorage.setItem("br-account", crypto.randomUUID());
+        if (op !== "google")
+          localStorage.setItem("br-account", crypto.randomUUID());
         location.assign(data.next);
       } else note(data.message || "Check your email.");
     } catch (e) {
@@ -68,8 +77,11 @@ export function Auth({ route, mode }: { route: string; mode: string }) {
       )}
       {mode === "missing" && (
         <p role="status">
-          Account access requires Supabase configuration. You can still organise
-          a request privately on this device.
+          Account access requires Supabase configuration
+          {missing.length > 0 && missing.length < 3
+            ? " (missing: " + missing.join(", ") + ")"
+            : ""}
+          . You can still organise a request privately on this device.
         </p>
       )}
       {mode === "local" && (

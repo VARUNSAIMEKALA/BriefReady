@@ -12,11 +12,38 @@ async function recognize(image: File | HTMLCanvasElement, language: string) {
     await worker.terminate();
   }
 }
+export function audioContentType(file: Pick<File, "type" | "name">) {
+  const mime = (file.type || "").toLowerCase().split(";")[0].trim();
+  if (mime === "audio/mp3") return "audio/mpeg";
+  if (mime === "audio/x-m4a") return "audio/mp4";
+  if (/^audio\/(ogg|mpeg|wav|x-wav|webm|mp4)$/.test(mime)) return mime;
+  const ext = file.name.toLowerCase().split(".").pop() || "";
+  return (
+    (
+      {
+        ogg: "audio/ogg",
+        mp3: "audio/mpeg",
+        wav: "audio/wav",
+        webm: "audio/webm",
+        m4a: "audio/mp4",
+      } as Record<string, string>
+    )[ext] || ""
+  );
+}
 export async function read(file: File, language = "eng") {
   if (file.size > 8 * 1024 ** 2) throw Error("Maximum file size is 8 MB");
   let text = "";
-  if (file.type === "text/plain") text = await file.text();
-  else if (file.type === "application/pdf") {
+  const isPdf =
+    file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  const isImage =
+    /^image\/(png|jpeg)$/.test(file.type) ||
+    (!file.type && /\.(png|jpe?g)$/i.test(file.name));
+  const isAudio =
+    file.type.startsWith("audio/") ||
+    /\.(wav|mp3|ogg|webm|m4a)$/i.test(file.name);
+  if (file.type === "text/plain" || /\.txt$/i.test(file.name))
+    text = await file.text();
+  else if (isPdf) {
     const pdf = await import("pdfjs-dist");
     pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     const task = pdf.getDocument({ data: await file.arrayBuffer() });
@@ -54,18 +81,21 @@ export async function read(file: File, language = "eng") {
     } finally {
       await task.destroy();
     }
-  } else if (file.name.endsWith(".docx"))
+  } else if (/\.docx$/i.test(file.name))
     text = (
       await (
         await import("mammoth")
       ).extractRawText({ arrayBuffer: await file.arrayBuffer() })
     ).value;
-  else if (/^image\/(png|jpeg)$/.test(file.type))
-    text = await recognize(file, language);
-  else if (file.type.startsWith("audio/")) {
+  else if (isImage) text = await recognize(file, language);
+  else if (isAudio) {
+    const contentType = audioContentType(file);
+    if (!contentType)
+      throw Error("Unsupported audio format. Use WAV, MP3, OGG, WebM or M4A.");
     const res = await fetch("/api/transcribe", {
       signal: AbortSignal.timeout(65000),
       method: "POST",
+      headers: { "Content-Type": contentType },
       body: file,
     });
     if (!res.ok)

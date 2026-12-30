@@ -14,6 +14,7 @@ import {
   questions,
 } from "@/lib/engine";
 export async function POST(req: NextRequest) {
+  let uploadedPath = "";
   try {
     check(req);
     const { token, state, comment, asset } = z
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
       })
       .parse(await jsonBody(req));
     const id = token.split(".")[0],
-      w = await load(id);
+      w = await load(id, false, "", Boolean(state));
     const p = w.projects.find((p) => p.links.some((l) => l.token === token)),
       a = p?.links.find((l) => l.token === token);
     if (!a || !p || Date.now() > a.expires)
@@ -58,6 +59,7 @@ export async function POST(req: NextRequest) {
             contentType: ext === "png" ? "image/png" : "image/jpeg",
           });
         if (error) throw new Failure("Upload failed");
+        uploadedPath = path;
         a.asset = path;
       }
       Object.assign(a, { state, comment, time: Date.now() });
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
         );
       record(w, p, "Client · " + state, false);
       await save(id, w);
+      uploadedPath = "";
     }
     return ok({
       draftOnly: a.draftOnly || blockers(a).length > 0,
@@ -94,6 +97,11 @@ export async function POST(req: NextRequest) {
       questions: questions(a),
     });
   } catch (e) {
+    if (uploadedPath)
+      await admin()
+        .storage.from("briefready")
+        .remove([uploadedPath])
+        .catch(() => {});
     return fail(e);
   }
 }

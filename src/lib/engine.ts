@@ -58,7 +58,25 @@ export const prompts: Record<string, string> = {
   acceptance: "How will you decide the work is ready?",
   style: "Could you share a design reference?",
 };
-export function extract(text: string) {
+export const DOCUMENT_KINDS = [
+  "Project Brief",
+  "Software Requirements Specification",
+  "Business Requirements Document",
+  "Project Proposal",
+  "Quotation",
+  "Development Roadmap",
+  "User Stories",
+  "Acceptance Criteria",
+  "Test Cases",
+  "Functional Requirements",
+  "Non-Functional Requirements",
+  "Scope Agreement Draft",
+  "Change Request Report",
+  "Meeting Summary",
+] as const;
+export const doubleNegationPattern =
+  /\b(?:not without|not exclude|do not (?:remove|drop|exclude|break|lose|skip|omit|disable)|don['’]t want to (?:drop|remove|exclude|break|lose|skip|omit|disable)|do not want to (?:drop|remove|exclude|break|lose|skip|omit|disable)|don['’]t (?:drop|remove|exclude|break|lose|skip|omit|disable)|never (?:omit|exclude|remove|drop|break|lose)|won['’]t (?:drop|remove|exclude|break|lose|skip|omit|disable)|not optional)\b/i;
+export const extract = (text: string) => {
   const facts: Fact[] = [];
   function add(
     key: string,
@@ -85,15 +103,12 @@ export function extract(text: string) {
         s,
       );
     const status =
-      /\b(?:not without|not exclude|do not remove|not optional|if|optional|could|maybe|possibly|unless|might)\b/i.test(
-        s,
-      )
+      doubleNegationPattern.test(s) ||
+      /\b(?:if|optional|could|maybe|possibly|unless|might)\b/i.test(s)
         ? "Ambiguous"
         : excluded
           ? "Excluded"
-          : /\b(maybe|might|possibly)\b/i.test(s)
-            ? "Ambiguous"
-            : "Confirmed";
+          : "Confirmed";
     const match = (
       key: string,
       re: RegExp,
@@ -257,6 +272,7 @@ export type Message = {
   delivery?: string;
   subject?: string;
   reference?: string;
+  replyTo?: string;
 };
 export type Draft = {
   rich?: import("./content").Content;
@@ -289,6 +305,7 @@ export type DocumentVersion = {
   id: string;
   kind: string;
   doc: string;
+  docSource?: string;
   rich?: Draft["rich"];
   version: number;
   at: number;
@@ -296,6 +313,7 @@ export type DocumentVersion = {
 };
 export type Project = Draft & {
   docSource?: string;
+  processedJobs?: string[];
   conversation?: NonNullable<Project["answer"]>[];
   answer?: {
     text: string;
@@ -799,6 +817,9 @@ export function clarify(p: Project) {
   return [...new Set([...custom, ...questions(p).map((k) => prompts[k])])]
     .filter((q) => !p.messages.some((m) => m.out && m.text.includes(q)))
     .slice(0, 5);
+}
+export function shortcutHint(platform = "") {
+  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘ K" : "Ctrl+K";
 }
 export function blockers(p: Draft) {
   const unresolved = current(p).filter(

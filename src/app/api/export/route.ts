@@ -19,6 +19,9 @@ export async function POST(req: NextRequest) {
     if (!!token === !!pid) throw new Failure("Choose a saved document");
     const w = await load(
       token ? token.split(".")[0] : (await identity(req)).id,
+      false,
+      "",
+      false,
     );
     const p = w.projects.find((p) =>
       token ? p.links.some((a) => a.token === token) : p.id === pid,

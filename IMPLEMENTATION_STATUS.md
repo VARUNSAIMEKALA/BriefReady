@@ -1,6 +1,6 @@
 # BriefReady implementation status
 
-The repaired application runs locally with opt-in SQLite accounts. The public organiser is independent of authentication. A production release remains gated by hosted configuration and verification. See [QA results](FINAL_QA_REPORT.md), [individual issues](MASTER_BUG_TRACKER.md) and [configuration](CONFIGURATION_CHECKLIST.md).
+The repaired application runs locally with opt-in SQLite accounts and has completed Windows code-level hardening and regression testing (BR-01 through BR-111: 75 VERIFIED, 10 FIXED, 26 BLOCKED BY EXTERNAL CONFIGURATION). The public organiser is independent of authentication. A production release remains gated by hosted configuration and live provider verification. See [QA results](FINAL_QA_REPORT.md), [individual issues](MASTER_BUG_TRACKER.md) and [configuration](CONFIGURATION_CHECKLIST.md).
 
 | Area | Implemented | Verification boundary |
 |---|---|---|

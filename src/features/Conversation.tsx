@@ -535,7 +535,7 @@ export function Conversation() {
           <input
             type="file"
             disabled={loading}
-            accept=".txt,.pdf,.docx,.png,.jpg,.jpeg,.wav,.mp3,.ogg"
+            accept=".txt,.pdf,.docx,.png,.jpg,.jpeg,.wav,.mp3,.ogg,.webm,.m4a"
             onChange={async (e) => {
               const file = e.target.files?.[0];
               if (!file) return;
@@ -713,10 +713,15 @@ function SendOptions({
   clear: () => void;
 }) {
   const { w, p, act, busy } = useWork(),
+    [now] = useState(Date.now),
     client = w.clients.find((c) => c.id === p.clientId);
   const last = p.messages.findLast(
     (m) => m.channel === channel && m.external && !m.out,
   );
+  const canSendProvider =
+    w.role === "owner" && !w.local && Boolean(w.providers[channel]);
+  const whatsappExpired =
+    channel === "WhatsApp" && last && now - last.at >= 86400000;
   return (
     <div className="stack">
       <a
@@ -743,26 +748,42 @@ function SendOptions({
           Open WhatsApp draft ↗
         </a>
       )}
-      {last?.sender && (
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            if (
-              confirm(
-                "Send this message to " + last.sender + " via " + channel + "?",
-              ) &&
-              (await act({
-                op: "send",
-                channel: channel as "Gmail" | "WhatsApp",
-                text,
-                id: last.id,
-              }))
-            )
-              clear();
-          }}
-        >
-          Send via {channel} to {last.sender}
-        </Button>
+      {last?.sender && ["Gmail", "WhatsApp"].includes(channel) && (
+        canSendProvider && !whatsappExpired ? (
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              if (
+                confirm(
+                  "Send this message to " +
+                    last.sender +
+                    " via " +
+                    channel +
+                    "?",
+                ) &&
+                (await act({
+                  op: "send",
+                  channel: channel as "Gmail" | "WhatsApp",
+                  text,
+                  id: last.id,
+                }))
+              )
+                clear();
+            }}
+          >
+            Send via {channel} to {last.sender}
+          </Button>
+        ) : (
+          <small>
+            {w.role !== "owner"
+              ? "Only the workspace owner can send messages."
+              : whatsappExpired
+                ? "24-hour WhatsApp reply window closed. Use an approved Meta template or open a draft."
+                : "Configure " +
+                  channel +
+                  " in Integrations to send directly."}
+          </small>
+        )
       )}
     </div>
   );
