@@ -1,3 +1,4 @@
+import { jsonBody } from "@/services/store";
 import { NextRequest } from "next/server";
 import {
   admin,
@@ -11,13 +12,15 @@ import {
 export async function POST(req: NextRequest) {
   try {
     check(req);
-    const { id } = await identity(req),
+    const { id, role } = await identity(req),
       w = await load(id);
-    const token = (await req.json()).id;
+    if (!["owner", "admin"].includes(role))
+      throw new Failure("Insufficient permissions", 403);
+    const token = (await jsonBody(req)).id;
     const asset = w.projects
       .flatMap((p) => p.links)
       .find((l) => l.token === token)?.asset;
-    if (!asset || w.demo || !asset.startsWith(id + "/"))
+    if (!asset || id.length !== 36 || !asset.startsWith(id + "/"))
       throw new Failure("No asset", 404);
     const { data, error } = await admin()
       .storage.from("briefready")

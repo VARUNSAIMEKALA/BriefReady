@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
-import { api, auth, Action, Context, Data, path } from "@/lib/client";
+import { api, Action, Context, Data, path } from "@/lib/client";
 import {
   Overview,
   Directory,
@@ -89,7 +89,7 @@ export default function Workspace({ parts }: { parts: string[] }) {
 }
 function Shell({ parts }: { parts: string[] }) {
   const [raw, id, sub] = parts,
-    route = raw === "demo" ? "dashboard" : raw;
+    route = raw;
   const query = useQueryClient(),
     router = useRouter();
   const {
@@ -99,8 +99,15 @@ function Shell({ parts }: { parts: string[] }) {
   } = useQuery({
     queryKey: ["workspace"],
     queryFn: async () => {
-      if (raw === "demo") sessionStorage.setItem("mode", "demo");
-      return api<Data>({ op: raw === "demo" ? "demo" : "read" });
+      const cached = query.getQueryData<Data>(["workspace"]);
+      if (!cached) return api<Data>({ op: "read" });
+      const result = await api<Data | { unchanged: true }>({
+        op: "read",
+        id: cached.workspaceId,
+        rev: cached.rev,
+        fields: { role: cached.role },
+      });
+      return "unchanged" in result ? cached : result;
     },
     retry: false,
     refetchInterval: 15000,
@@ -122,20 +129,23 @@ function Shell({ parts }: { parts: string[] }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
   useEffect(() => {
-    if (!w || w.demo || !auth) return;
-    const db = auth,
-      channel = db
-        .channel("workspace")
-        .on(
-          "postgres_changes",
-          { schema: "public", table: "workspaces", event: "UPDATE" },
-          () => refetch(),
-        )
-        .subscribe();
-    return () => {
-      db.removeChannel(channel);
+    const sync = (e: StorageEvent) => {
+      if (e.key === "br-account") location.reload();
     };
-  }, [w?.demo, refetch, w?.rev, w]);
+    const restore = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload();
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
+  useEffect(() => {
+    if (w && !w.profile.onboarded && route !== "onboarding")
+      router.replace("/onboarding");
+  }, [w, route, router]);
   if (!w)
     return (
       <main className="center paper stack">
@@ -144,8 +154,15 @@ function Shell({ parts }: { parts: string[] }) {
           <>
             {error.message}
             <Link href="/login">Sign in</Link>
-            <Link href="/demo">Explore demo</Link>
             <button onClick={() => refetch()}>Retry</button>
+            <button
+              onClick={() => {
+                sessionStorage.removeItem("team");
+                location.reload();
+              }}
+            >
+              Return to personal workspace
+            </button>
           </>
         ) : (
           <p role="status">Opening workspace…</p>
@@ -162,8 +179,8 @@ function Shell({ parts }: { parts: string[] }) {
     try {
       const data = await api<Data>({ pid: p?.id, rev: w.rev, ...input });
       if (!data) {
-        await auth?.auth.signOut();
-        router.replace("/");
+        localStorage.setItem("br-account", crypto.randomUUID());
+        location.replace("/login");
         return;
       }
       query.setQueryData(["workspace"], data);
@@ -281,8 +298,7 @@ function Shell({ parts }: { parts: string[] }) {
             <span>
               {w.profile.name || "My profile"}
               <small>
-                {w.demo ? "Demo mode" : "Personal workspace"} ·{" "}
-                {w.projects.length} projects
+                {w.role || "Personal workspace"} · {w.projects.length} projects
               </small>
             </span>
           </Link>
@@ -304,14 +320,16 @@ function Shell({ parts }: { parts: string[] }) {
               <Menu />
             </button>
             <span className="desktop">{label}</span>
-            {w.demo && <span className="badge">Demo mode</span>}
             <button
               className="row search"
               aria-label="Search"
               onClick={() => palette.current?.showModal()}
             >
               <Search />
-              <span className="desktop">Search &nbsp; ⌘ K</span>
+              <span className="desktop">
+                Search &nbsp;{" "}
+                {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl+K"}
+              </span>
             </button>
             <Link aria-label="Notifications" href="/notifications">
               <Bell />
@@ -335,13 +353,14 @@ function Shell({ parts }: { parts: string[] }) {
             <button
               aria-label="Sign out"
               onClick={async () => {
-                if (w.demo) {
-                  await fetch("/api/logout", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                  });
-                } else await auth?.auth.signOut();
-                router.replace("/");
+                try {
+                  await api({}, "logout");
+                  sessionStorage.removeItem("team");
+                  localStorage.setItem("br-account", crypto.randomUUID());
+                  location.replace("/login");
+                } catch {
+                  toast.error("Sign out failed. Retry.");
+                }
               }}
             >
               <LogOut />

@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { existsSync } from "node:fs";
-const baseURL = process.env.BASE_URL || "http://localhost:3100";
+const baseURL = "http://localhost:3100";
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 120000,
@@ -18,7 +18,17 @@ export default defineConfig({
   webServer: {
     command: "npm run start -- -p 3100",
     url: baseURL,
-    reuseExistingServer: true,
+    reuseExistingServer: false,
+    env: {
+      BR_LOCAL_AUTH: "true",
+      BR_LOCAL_DIR: ".briefready/e2e-" + Date.now(),
+      GEMINI_API_KEY: "",
+      LOCAL_AI_URL: "",
+      LOCAL_TRANSCRIPTION_URL: "",
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      NEXT_PUBLIC_APP_URL: "",
+      CRON_SECRET: "",
+    },
     timeout: 90000,
   },
 });

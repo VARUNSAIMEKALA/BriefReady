@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 import { env, identity, fail, Failure } from "@/services/store";
 export async function POST(req: NextRequest) {
   try {
-    const { id } = await identity(req);
-    if (!env.LOCAL_TRANSCRIPTION_URL || id.length !== 36)
+    await identity(req);
+    if (!env.LOCAL_TRANSCRIPTION_URL)
       throw new Failure("Sign in and configure transcription", 403);
     if (
       !/^audio\/(ogg|mpeg|wav|x-wav|webm)/.test(

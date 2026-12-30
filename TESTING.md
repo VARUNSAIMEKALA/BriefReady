@@ -1,30 +1,28 @@
-# Testing
+# Regression procedures
 
-From the project root with Node.js 24:
+Use Node 24, npm 11 and a disposable checkout without production secrets. Close other builds and dev servers. Use system Chromium at /usr/bin/chromium or install a Playwright browser with `npx playwright install chromium`. Run from the repository root.
 
-```powershell
-npm.cmd ci
-npx.cmd playwright install chromium
-npm.cmd run lint
-npm.cmd run typecheck
-npm.cmd run test
-npm.cmd run build
-npm.cmd run test:e2e
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+npm run test:e2e
+npm run benchmark
 ```
 
-Stop dev while building. Playwright starts the built app on port 3100, using /usr/bin/chromium on this Linux machine and Playwright-managed Chromium elsewhere. Keep the demo enabled, avoid real data, and make sure port 3100 is free. Use BASE_URL to target another local instance. Never run the reset scenario against a real user workspace.
+Playwright starts a dedicated production-mode server on port 3100. It uses separate SQLite data in an ignored .briefready/e2e-* directory with cloud providers disabled. Generated addresses use example.com and passwords are random. Browser failures retain a local screenshot and error context. No test should be pointed at a live workspace. The browser and desktop are Linux-based. Resizing Chromium does not establish compatibility with another engine or a physical mobile device.
 
-## Coverage
+- tests/unit/engine.test.ts and repair.test.ts exercise extraction, evidence, decisions, scope preservation, calendar calculations, roles of client inputs and pricing. Fixtures live only under tests.
+- provider.test.ts and gemini.test.ts isolate provider responses. They exercise the wire format, context, citations, cache, failures and fallback. No live model quality can be inferred from mocks.
+- db.test.ts runs all three migrations against embedded PostgreSQL with stand-ins for Supabase auth and storage schemas. It compares legacy and migrated data, changed-row writes and RLS. Worker tests use an isolated queue adapter.
+- forms.test.tsx and button.test.tsx cover React controls. render.test.ts examines PDF fonts and Word output. Install Poppler utilities and unzip for the extra text and XML checks.
+- tests/e2e/product.spec.ts exercises the journeys listed in FINAL_QA_REPORT.md. Inspect the rendered pages and developer console in addition to test assertions.
+- scripts/benchmark.mjs uses a private temporary database and a loopback server on port 3219. Set CHROMIUM_PATH when Chromium is installed elsewhere. It times full reads and a revision check, contests one revision with six writes, and times dashboard and inbox rendering. It fails on unexpected statuses. Run after a build and compare like hardware, versions and cache conditions.
 
-- Engine tests cover evidence rejection, duplicate messages, ambiguity, exclusions, scope changes, readiness, takeover, arithmetic and dependencies. The parameterized dataset combines ten feature phrases with five intent forms. 50/50 expected classifications passed on that synthetic set. This is not an estimate of real-world accuracy.
-- Provider tests stub network calls and check fallback for a wrong message ID, unsupported quote and negation reversal, project cache isolation and demo offline behavior. React Testing Library checks the disabled submission control.
-- Playwright exercises the landing page, project creation, evidence, replies, scope rejection, review, costing, simulation, document generation, three downloads, client decision, task stage, replay, reload and reset. HTTP integration tests check isolation, optimistic writes, stale approvals and preservation of the Juniper baseline when ordering is proposed again.
-- The public page is checked for horizontal overflow at all nine requested viewport dimensions. Axe runs WCAG 2.0 A/AA and 2.1 AA tags at 360 × 800. Additional Chromium inspection covered desktop and phone landing, dashboard and inbox, plus a desktop montage and 360-pixel width checks for twelve workspace views.
+## Staging verification
 
-## Boundaries
+Verify fresh email signup and email confirmation in one browser, duplicate signup, sign-in, logout, expiration, reset and Google account selection. With separate authorised accounts, exercise each role and revoke access while another tab is open. Test approval expiry against an isolated clock or fixture, revoked links, image access and cleanup. Never reset a production database.
 
-Download tests check successful completion, not print fidelity. No full keyboard, assistive technology, performance, iOS or cross-browser certification. No reference images were available for pixel comparisons. No live provider calls, production deployment, Supabase SQL execution or Whisper model run. Next priorities include provider sandboxes, webhook fixtures, job interruption and retries, invite security, multilingual files and manually inspected paginated exports.
-
-## Recorded local run
-
-Node 24.22.3 and npm 11.19.1 on Linux. npm install, lint, strict type checking and production build succeeded. Vitest passed 62 cases in three files. Playwright passed four tests against the production server in 31.5 seconds. A separate Chromium smoke test confirmed the revised graph showed menu prerequisites and a bold paragraph survived autosave and reload. The optional provider calls in the unit suite were mocked.
+Use redacted, consented multilingual input with each model. Check citations, mixed negation, reversals, latency, limits, network failure and quality with a fluent reader. Check Gmail permission refusal, selective import, duplicates and disconnect. Validate Meta webhook challenge, signature, replay and job retry in a sandbox. Only attempt actual sends with separate express authorisation. Check speech recognition and OCR against known-language recordings and scans. Test current Chrome, Edge, Firefox, WebKit, actual mobile devices, keyboard focus, zoom, screen reader navigation and dark theme contrast before launch.

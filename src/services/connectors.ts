@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { env, Failure, admin, load, save } from "./store";
-import { ingest } from "@/lib/engine";
+import { ingest, record, Project } from "@/lib/engine";
 import { analyse } from "./ai";
 const key = () => Buffer.from(env.INTEGRATION_ENCRYPTION_KEY || "", "base64");
 export function seal(text: string) {
@@ -40,6 +40,7 @@ async function call(url: string, token: string, body?: object) {
 export async function exchange(params: Record<string, string>) {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(10000),
     body: new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID!,
       client_secret: env.GOOGLE_CLIENT_SECRET!,
@@ -56,23 +57,94 @@ function plain(part: Part): string {
     return Buffer.from(part.body.data, "base64url").toString();
   return part.parts?.map(plain).join("\n") || "";
 }
-export async function sync(id: string, pid: string, thread: string) {
-  const w = await load(id),
-    p = w.projects.find((x) => x.id === pid);
-  if (!p) throw new Failure("Unknown project", 404);
+type Header = { name: string; value: string };
+const header = (headers: Header[], key: string) =>
+  headers
+    .find((h) => h.name.toLowerCase() === key)
+    ?.value.replace(/[\r\n]/g, " ") || "";
+export async function grant(id: string, revoke = false) {
   const { data } = await admin()
     .from("integrations")
     .select("secret")
     .eq("workspace_id", id)
     .eq("provider", "gmail")
-    .single();
-  if (!data) throw new Failure("Connect Gmail first");
-  const token = (
-    await exchange({
-      grant_type: "refresh_token",
-      refresh_token: open(data.secret),
-    })
-  ).access_token;
+    .maybeSingle();
+  if (!data) throw new Failure("Disconnected · connect Gmail first");
+  const refresh = open(data.secret);
+  if (revoke) {
+    const res = await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      body: new URLSearchParams({ token: refresh }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok && res.status !== 400)
+      throw new Failure(
+        "Revocation failed. Retry or revoke in Google settings.",
+      );
+    return "";
+  }
+  return (
+    await exchange({ grant_type: "refresh_token", refresh_token: refresh })
+  ).access_token as string;
+}
+export async function conversations(id: string, email: string) {
+  const token = await grant(id);
+  const result = await call(
+    gmail +
+      "threads?maxResults=25&q=" +
+      encodeURIComponent("from:" + email + " -in:spam -in:trash"),
+    token,
+  );
+  return (result.threads || []).map((t: { id: string; snippet: string }) => ({
+    id: t.id,
+    title: t.snippet || "Open selected conversation",
+  }));
+}
+type Mail = {
+  id: string;
+  labelIds?: string[];
+  internalDate: string;
+  snippet: string;
+  payload: Part & { headers: Header[] };
+};
+function eligible(m: Mail, email: string) {
+  if (m.labelIds?.some((l) => ["SENT", "DRAFT", "SPAM", "TRASH"].includes(l)))
+    return false;
+  const from = header(m.payload.headers, "from");
+  return (
+    (from.match(/<([^<>]+)>/)?.[1] || from).toLowerCase() ===
+    email.toLowerCase()
+  );
+}
+export async function choices(id: string, thread: string, email: string) {
+  const { messages } = await call(
+    gmail +
+      "threads/" +
+      encodeURIComponent(thread) +
+      "?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+    await grant(id),
+  );
+  return (messages as Mail[])
+    .filter((m) => eligible(m, email))
+    .map((m) => ({
+      id: m.id,
+      title:
+        new Date(+m.internalDate).toISOString() +
+        " · " +
+        header(m.payload.headers, "subject"),
+    }));
+}
+export async function sync(
+  id: string,
+  pid: string,
+  thread: string,
+  email: string,
+  message: string,
+) {
+  const w = await load(id),
+    p = w.projects.find((x) => x.id === pid);
+  if (!p) throw new Failure("Unknown project", 404);
+  const token = await grant(id);
   const result = await call(
     gmail + "threads/" + encodeURIComponent(thread) + "?format=full",
     token,
@@ -80,14 +152,13 @@ export async function sync(id: string, pid: string, thread: string) {
   let count = 0;
   for (const m of result.messages) {
     const external = "gmail:" + thread + ":" + m.id;
-    if (
-      m.labelIds?.some((l: string) =>
-        ["SENT", "DRAFT", "SPAM", "TRASH"].includes(l),
-      ) ||
-      p.messages.some((x) => x.external === external)
-    )
-      continue;
-    const text = plain(m.payload).trim().slice(0, 30000);
+    if (m.id !== message || !eligible(m, email)) continue;
+    if (w.projects.some((x) => x.messages.some((y) => y.external === external)))
+      throw new Failure("Message already imported", 409);
+    const from = header(m.payload.headers, "from");
+    const sender = from.match(/<([^<>]+)>/)?.[1] || from;
+    if (sender.toLowerCase() !== email.toLowerCase()) continue;
+    const text = plain(m.payload).trim();
     if (
       !text ||
       /\b(otp|password|one.time code|bank statement|verification code)\b/i.test(
@@ -95,11 +166,64 @@ export async function sync(id: string, pid: string, thread: string) {
       )
     )
       continue;
+    if (text.length > 30000)
+      throw new Failure(
+        "Message too long. Import a reviewed excerpt manually.",
+      );
     ingest(w, p, text, "Gmail", false, external, await analyse(w, p, text));
-    count++;
+    Object.assign(p.messages.at(-1)!, {
+      sender,
+      thread,
+      at: Number(m.internalDate),
+      subject: header(m.payload.headers, "subject"),
+      reference: header(m.payload.headers, "message-id"),
+    });
+    if (++count === 1) break;
   }
-  if (count) await save(id, w);
+  if (!count)
+    throw new Failure("Message unavailable, sensitive or without plain text");
+  record(w, p, "Gmail sync · " + count + " imported", false);
+  await save(id, w);
   return count;
+}
+export async function deliver(
+  id: string,
+  p: Project,
+  channel: string,
+  text: string,
+) {
+  const last = p.messages.findLast(
+    (m) => m.channel === channel && !m.out && m.external,
+  );
+  if (!last?.sender)
+    throw new Failure("Import a verified client message first");
+  if (channel === "Gmail" && last.thread && last.reference) {
+    const raw = [
+      "To: " + last.sender,
+      "Subject: " + (last.subject || ""),
+      "In-Reply-To: " + last.reference,
+      "References: " + last.reference,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      text,
+    ].join("\r\n");
+    const mail = await gmailReply(await grant(id), last.thread, raw, false);
+    return "gmail:" + last.thread + ":" + mail.id;
+  }
+  if (channel === "WhatsApp") {
+    const { data } = await admin()
+      .from("whatsapp_routes")
+      .select("sender")
+      .eq("workspace_id", id)
+      .eq("project_id", p.id)
+      .eq("sender", last.sender)
+      .eq("phone_id", env.WHATSAPP_PHONE_NUMBER_ID)
+      .maybeSingle();
+    if (!data) throw new Failure("No authorised WhatsApp route");
+    const sent = await whatsappReply(text, last.at, last.sender);
+    return sent.messages[0].id;
+  }
+  throw new Failure("No verified reply destination");
 }
 export const attachment = (token: string, mid: string, aid: string) =>
   call(
@@ -124,12 +248,25 @@ export function gmailReply(
   );
 }
 const graph = "https://graph.facebook.com/" + env.META_GRAPH_VERSION + "/";
+export async function whatsappStatus() {
+  if (
+    !env.WHATSAPP_ACCESS_TOKEN ||
+    !env.META_GRAPH_VERSION ||
+    !env.WHATSAPP_PHONE_NUMBER_ID
+  )
+    throw new Failure("Configure WhatsApp Business");
+  return call(
+    graph + env.WHATSAPP_PHONE_NUMBER_ID + "?fields=id",
+    env.WHATSAPP_ACCESS_TOKEN,
+  );
+}
 export function whatsappReply(
   text: string,
   lastInbound: number,
+  sender: string,
   template?: string,
 ) {
-  if (!env.WHATSAPP_TEST_SENDER || !env.WHATSAPP_ACCESS_TOKEN)
+  if (!sender || !env.WHATSAPP_ACCESS_TOKEN)
     throw new Failure("Test number not configured");
   if (!template && Date.now() - lastInbound >= 86400000)
     throw new Failure("Approved template required");
@@ -138,7 +275,7 @@ export function whatsappReply(
     env.WHATSAPP_ACCESS_TOKEN,
     {
       messaging_product: "whatsapp",
-      to: env.WHATSAPP_TEST_SENDER,
+      to: sender,
       ...(template
         ? {
             type: "template",
@@ -159,8 +296,9 @@ export async function media(id: string) {
   )
     throw new Failure("Unsupported media");
   const res = await fetch(url, {
-    headers: { Authorization: "Bearer " + token },
+    signal: AbortSignal.timeout(15000),
     redirect: "error",
+    headers: { Authorization: "Bearer " + token },
   });
   if (!res.ok) throw new Failure("Media unavailable");
   return res.arrayBuffer();

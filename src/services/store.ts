@@ -1,8 +1,9 @@
+import { workspacePatch } from "@/lib/patch";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile, rename, unlink } from "node:fs/promises";
-import { init, Workspace } from "@/lib/engine";
+import { account, localDB, local } from "./account";
+import { init, Workspace, defaults, uid } from "@/lib/engine";
 import { z } from "zod";
 export const env = process.env;
 export const admin = () =>
@@ -11,7 +12,6 @@ export const admin = () =>
   });
 export const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 export const secret = () => randomBytes(32).toString("hex");
-const dir = process.cwd() + "/.briefready/";
 export class Failure extends Error {
   constructor(
     message: string,
@@ -29,97 +29,143 @@ export function check(req: NextRequest) {
     throw new Failure("Forbidden", 403);
   if (Number(req.headers.get("content-length")) > 500000)
     throw new Failure("Input too large", 413);
+  if (limits.size > 10000)
+    for (const [ip, until] of limits) if (until < Date.now()) limits.delete(ip);
   const key = req.headers.get("x-forwarded-for") || "local";
   const now = Date.now(),
     next = Math.max(limits.get(key) || 0, now) + 150;
   if (next > now + 30000) throw new Failure("Slow down and retry", 429);
   limits.set(key, next);
 }
-export async function identity(req: NextRequest, start = false) {
-  const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
-  if (jwt && !start) {
-    const { data } = await admin().auth.getUser(jwt);
-    if (!data.user) throw new Failure("Session expired", 401);
-    return { id: data.user.id };
-  }
-  if (env.DEMO_MODE_ENABLED === "false")
-    throw new Failure("Demo disabled", 403);
-  const existing = req.cookies.get("br-demo")?.value;
-  if (!existing && !start)
-    throw new Failure("Sign in or explore the demo", 401);
-  const cookie = existing || secret();
-  return { id: hash(cookie), cookie };
+export async function identity(req: NextRequest) {
+  const user = await account();
+  if (!user) throw new Failure("Sign in required", 401);
+  const id = req.headers.get("x-workspace") || user.id;
+  if (id === user.id) return { ...user, role: "owner", actor: user.id };
+  if (local() || !z.uuid().safeParse(id).success)
+    throw new Failure("Forbidden", 403);
+  const { data } = await admin()
+    .from("workspace_members")
+    .select("role")
+    .eq("workspace_id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!data) throw new Failure("Forbidden", 403);
+  return { ...user, id, role: data.role as string, actor: user.id };
 }
-export async function load(id: string, create = false): Promise<Workspace> {
-  if (/^[a-f0-9]{64}$/.test(id)) {
-    try {
-      return JSON.parse(await readFile(dir + id, "utf8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+export function normalize(w: Workspace) {
+  w.clients ??= [];
+  for (const p of w.projects) {
+    p.currency ??= w.profile.currency || "INR";
+    p.pricing = { ...defaults, ...p.pricing };
+    for (const d of [...p.history, ...p.links, ...p.scenarios])
+      d.pricing = { ...defaults, ...d.pricing };
+
+    p.documents ??= [];
+    if (!p.clientId) {
+      let c = w.clients.find((c) => c.name === p.client);
+      if (!c) {
+        c = {
+          id: uid(),
+          name: p.client,
+          archived: false,
+          email: "",
+          phone: "",
+        };
+        w.clients.push(c);
+      }
+      p.clientId = c.id;
     }
+  }
+  return w;
+}
+const previous = new WeakMap<Workspace, Workspace>();
+export async function unchanged(id: string, rev: number) {
+  if (local())
+    return (
+      localDB().prepare("select rev from workspace where id=?").get(id)?.rev ===
+      rev
+    );
+  const { data, error } = await admin()
+    .from("workspaces")
+    .select("rev")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.rev === rev;
+}
+export async function load(
+  id: string,
+  create = false,
+  email = "",
+): Promise<Workspace> {
+  if (local()) {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw new Failure("Not found", 404);
+    const row = localDB()
+      .prepare("SELECT data FROM workspace WHERE id=?")
+      .get(id);
+    if (row) return normalize(JSON.parse(String(row.data)));
   } else {
-    z.uuid().parse(id);
-    const { data, error } = await admin()
-      .from("workspaces")
-      .select("data")
-      .eq("id", id)
-      .maybeSingle();
+    if (!z.uuid().safeParse(id).success) throw new Failure("Not found", 404);
+    const { data, error } = await admin().rpc("br_read", { owner_id: id });
     if (error) throw error;
-    if (data) return data.data;
+    if (data) {
+      const stored = data._stored;
+      delete data._stored;
+      const w = normalize(data);
+      if (stored) previous.set(w, structuredClone(w));
+      return w;
+    }
   }
   if (!create) throw new Failure("Not found", 404);
-  const w = init(id.length === 64);
+  const w = init();
+  w.profile = {
+    name: email.split("@")[0],
+    timezone: "Asia/Kolkata",
+    currency: "INR",
+  };
   await save(id, w);
   return w;
 }
-const busy = new Set<string>();
 export async function save(id: string, w: Workspace) {
   const rev = w.rev++;
-  const conflict = new Failure(
-    "Workspace changed. Refresh before retrying.",
-    409,
-  );
-  if (w.demo) {
-    if (busy.has(id)) throw conflict;
-    busy.add(id);
-    try {
-      await mkdir(dir, { recursive: true });
-      if (rev && (await load(id)).rev !== rev) throw conflict;
-      const tmp = dir + id + ".tmp";
-      await writeFile(tmp, JSON.stringify(w), { mode: 0o600 });
-      await rename(tmp, dir + id);
-    } finally {
-      busy.delete(id);
-    }
+  const conflict = new Failure("Workspace changed. Refresh and retry.", 409);
+  if (local()) {
+    const db = localDB();
+    const result = rev
+      ? db
+          .prepare("UPDATE workspace SET rev=?,data=? WHERE id=? AND rev=?")
+          .run(w.rev, JSON.stringify(w), id, rev)
+      : db
+          .prepare("INSERT OR IGNORE INTO workspace VALUES(?,?,?)")
+          .run(id, w.rev, JSON.stringify(w));
+    if (!result.changes) throw conflict;
   } else {
-    const table = admin().from("workspaces");
-    const row = {
-      id,
-      rev: w.rev,
-      data: w,
-      updated_at: new Date().toISOString(),
-    };
-    const { data, error } = await (
-      rev ? table.update(row).eq("id", id).eq("rev", rev) : table.insert(row)
-    ).select("rev");
+    const { data, error } = await admin().rpc("br_save", {
+      owner_id: id,
+      expected: rev,
+      payload: workspacePatch(w, previous.get(w)),
+    });
     if (error) throw error;
-    if (!data?.length) throw conflict;
+    if (!data) throw conflict;
+    previous.set(w, structuredClone(w));
   }
 }
 export async function remove(id: string, w: Workspace) {
-  if (w.demo) await unlink(dir + id);
-  else {
-    const files = w.projects.flatMap((p) =>
-      p.links.flatMap((l) => (l.asset ? [l.asset] : [])),
-    );
-    if (
-      files.length &&
-      (await admin().storage.from("briefready").remove(files)).error
-    )
-      throw new Failure("Asset deletion failed");
-    if ((await admin().auth.admin.deleteUser(id)).error)
-      throw new Failure("Deletion failed");
+  if (local()) {
+    localDB().prepare("DELETE FROM accounts WHERE id=?").run(id);
+    return;
   }
+  const files = w.projects.flatMap((p) =>
+    p.links.flatMap((l) => (l.asset ? [l.asset] : [])),
+  );
+  if (
+    files.length &&
+    (await admin().storage.from("briefready").remove(files)).error
+  )
+    throw new Failure("Asset removal failed");
+  if ((await admin().auth.admin.deleteUser(id)).error)
+    throw new Failure("Deletion failed");
 }
 export function ok(data: unknown) {
   return NextResponse.json(
@@ -150,4 +196,22 @@ export function fail(e: unknown) {
     },
     { status },
   );
+}
+export async function jsonBody(req: NextRequest) {
+  const reader = req.body?.getReader();
+  if (!reader) throw new Failure("Missing input");
+  const decoder = new TextDecoder();
+  let bytes = 0,
+    body = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    if (bytes > 500000) {
+      await reader.cancel();
+      throw new Failure("Input too large", 413);
+    }
+    body += decoder.decode(value, { stream: true });
+  }
+  return JSON.parse(body + decoder.decode());
 }

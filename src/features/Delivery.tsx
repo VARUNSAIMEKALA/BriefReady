@@ -6,9 +6,9 @@ import { DndContext, useDraggable, useDroppable } from "@dnd-kit/core";
 import { toast } from "sonner";
 import Link from "next/link";
 import { api, useWork, date, values, path } from "@/lib/client";
-import { stages, Task } from "@/lib/engine";
+import { stages, blockers, Task } from "@/lib/engine";
 import { Button } from "@/components/ui/button";
-import { Exports } from "./Exports";
+import { Exports, Preview } from "./Exports";
 const kinds = [
   "Project Brief",
   "Software Requirements Specification",
@@ -26,14 +26,30 @@ const kinds = [
   "Meeting Summary",
 ];
 function Editor() {
-  const { p, act, busy } = useWork(),
+  const { p, act, busy, w } = useWork(),
     [name, set] = useState(p.kind),
+    [ai, setAI] = useState(false),
+    [failed, fail] = useState(false),
+    [initial] = useState(p.documentId),
+    [base, track] = useState(p.version),
     [text, change] = useState(p.doc),
     [preview, show] = useState(false),
     [rich, format] = useState(p.rich);
   const editor = useEditor({
     immediatelyRender: false,
-    extensions: [StarterKit],
+    extensions: [
+      StarterKit.configure({
+        bulletList: false,
+        orderedList: false,
+        listItem: false,
+        blockquote: false,
+        heading: false,
+        horizontalRule: false,
+        codeBlock: false,
+        link: false,
+        hardBreak: false,
+      }),
+    ],
     content: p.rich || plainContent(p.doc),
     onUpdate: ({ editor }) => {
       change(editor.getText({ blockSeparator: "\n" }));
@@ -42,14 +58,49 @@ function Editor() {
   });
   const saved =
     text.trim() === p.doc && JSON.stringify(rich) === JSON.stringify(p.rich);
+  const conflict = base !== p.version || initial !== p.documentId;
+  async function save() {
+    const next = await act({
+      op: "document",
+      id: p.documentId,
+      name: p.kind,
+      text,
+      rich,
+    });
+    if (!next) fail(true);
+    else {
+      track(next.projects.find((x) => x.id === p.id)!.version);
+      fail(false);
+    }
+  }
   useEffect(() => {
-    if (!text.trim() || saved || busy) return;
-    const timer = setTimeout(
-      () => act({ op: "document", text, name, rich }),
-      1800,
-    );
+    if (saved || conflict || failed || busy) return;
+    const timer = setTimeout(save, 1400);
     return () => clearTimeout(timer);
-  }, [text, saved, rich, name, busy, act]);
+  });
+  useEffect(() => {
+    if (saved) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    const navigate = (e: MouseEvent) => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest("a") &&
+        !confirm("Leave and discard unsaved edits?")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", guard);
+    document.addEventListener("click", navigate, true);
+    return () => {
+      window.removeEventListener("beforeunload", guard);
+      document.removeEventListener("click", navigate, true);
+    };
+  }, [saved]);
   return (
     <>
       <div className="row spread">
@@ -62,27 +113,53 @@ function Editor() {
             <option key={x}>{x}</option>
           ))}
         </select>
+        <label>
+          <input
+            type="checkbox"
+            checked={ai}
+            onChange={(e) => setAI(e.target.checked)}
+          />{" "}
+          Use configured AI
+        </label>
         <Button
-          disabled={busy}
-          onClick={async () => {
-            const w = await act({ op: "generate", name });
-            const doc = w?.projects.find((x) => x.id === p.id)?.doc;
-            if (doc) {
-              change(doc);
-              format(undefined);
-              editor?.commands.setContent(plainContent(doc), {
-                emitUpdate: false,
-              });
-            }
-          }}
+          disabled={busy || !saved}
+          onClick={() =>
+            act({ op: "generate", name, fields: { ai: ai ? "yes" : "no" } })
+          }
         >
           Generate document
         </Button>
       </div>
       <div className="card stack">
-        <small>
-          Draft v{p.version} · {saved ? "Saved" : "Unsaved"} · Paragraphs and
-          basic formatting autosave. Exports use plain text.
+        <details>
+          <summary>Document library · {p.documents.length} versions</summary>
+          {p.documents
+            .slice()
+            .reverse()
+            .map((d) => (
+              <button
+                className="item"
+                key={d.id + d.version}
+                disabled={busy || !saved}
+                onClick={() =>
+                  act({ op: "openDocument", id: d.id, hours: d.version })
+                }
+              >
+                {d.kind} · {d.id.slice(0, 6)} · v{d.version} ·{" "}
+                {date(d.at, w.profile.timezone)}
+              </button>
+            ))}
+        </details>
+        <small role="status">
+          {p.kind} · Project v{p.version} ·{" "}
+          {saved
+            ? "Saved"
+            : failed
+              ? "Save failed. Retry or copy your edits."
+              : conflict
+                ? "Project changed. Copy your edits before reloading."
+                : "Unsaved"}{" "}
+          · {p.docSource || "Manual draft"}
         </small>
         <div className="actions">
           <button onClick={() => editor?.chain().focus().toggleBold().run()}>
@@ -99,20 +176,34 @@ function Editor() {
           </button>
         </div>
         {preview ? (
-          <article className="sheet">{text}</article>
+          <Preview text={text} rich={rich} />
         ) : (
           <EditorContent editor={editor} />
         )}
-        <Exports text={text} />
-        {saved && text ? (
-          <Link href={path(p, "approvals")}>Continue to approvals →</Link>
-        ) : (
-          <Button
-            disabled={busy || !text}
-            onClick={() => act({ op: "document", name, text, rich })}
+        {saved && text && (
+          <>
+            <Exports
+              text={text}
+              pid={p.id}
+              name={p.name + "-" + p.kind + "-v" + p.version}
+            />
+            <Link href={path(p, "approvals")}>Continue to approvals →</Link>
+          </>
+        )}
+        <Button disabled={busy || (!saved && conflict)} onClick={save}>
+          {saved ? "Save as new version" : "Save draft"}
+        </Button>
+        {!saved && (
+          <button
+            onClick={() =>
+              navigator.clipboard
+                .writeText(text)
+                .then(() => toast.success("Copied"))
+                .catch(() => toast.error("Copy unavailable"))
+            }
           >
-            Save draft
-          </Button>
+            Copy unsaved text
+          </button>
         )}
       </div>
     </>
@@ -200,9 +291,21 @@ function Lane({ stage }: { stage: string }) {
   );
 }
 export default function Delivery({ tab }: { tab: string }) {
-  const { p, act, busy } = useWork(),
+  const { p, act, busy, w } = useWork(),
     [list, set] = useState(false);
-  if (tab === "documents") return <Editor />;
+  if (tab === "documents")
+    return (
+      <Editor
+        key={
+          p.documentId +
+          String(
+            p.history.findLast(
+              (h) => h.label === "Restored document for review",
+            )?.version,
+          )
+        }
+      />
+    );
   if (tab === "tasks")
     return (
       <>
@@ -236,16 +339,43 @@ export default function Delivery({ tab }: { tab: string }) {
         Check the draft against the current scope before sharing. Links expire
         after seven days.
       </small>
-      <article className="card sheet">
-        {p.doc || "A draft will be generated from reviewed decisions."}
-      </article>
-      <Button disabled={busy} onClick={() => act({ op: "share" })}>
+      <Preview
+        text={p.doc || "A draft will be generated from reviewed decisions."}
+        rich={p.rich}
+      />
+      <small>
+        {w.baseUrl || "Using current origin"} · Localhost links only work on
+        this machine.
+      </small>
+      {blockers(p).length > 0 && (
+        <details open>
+          <summary>Resolve before sign-off</summary>
+          {blockers(p).map((reason, i) => (
+            <p key={i}>{reason}</p>
+          ))}
+        </details>
+      )}
+      <Button
+        disabled={busy || !["owner", "admin"].includes(w.role || "")}
+        onClick={() => act({ op: "share", fields: { review: "draft" } })}
+      >
+        Request draft feedback
+      </Button>
+      <Button
+        disabled={
+          busy ||
+          !!blockers(p).length ||
+          !["owner", "admin"].includes(w.role || "")
+        }
+        onClick={() => act({ op: "share" })}
+      >
         Create approval link
       </Button>
       {p.links.map((a) => (
         <div key={a.token} className="card stack">
           <h3>
-            Version {a.version} · {a.state}
+            Version {a.version} · {a.state}{" "}
+            {a.draftOnly ? "· Feedback only" : ""}
           </h3>
           <small>
             {a.time
@@ -271,13 +401,17 @@ export default function Delivery({ tab }: { tab: string }) {
               Download client asset
             </button>
           )}
-          {a.expires > 0 && (
+          {a.expires > 0 && !a.token.startsWith("private-") && (
             <div className="actions">
               <Link href={"/review/" + a.token}>Open client review ↗</Link>
               <button
                 onClick={() =>
                   navigator.clipboard
-                    .writeText(location.origin + "/review/" + a.token)
+                    .writeText(
+                      (w.baseUrl || location.origin).replace(/\/$/, "") +
+                        "/review/" +
+                        a.token,
+                    )
                     .then(() => toast.success("Copied"))
                     .catch(() => toast.error("Copy unavailable"))
                 }
@@ -291,7 +425,7 @@ export default function Delivery({ tab }: { tab: string }) {
           )}
           <details>
             <summary>Snapshot</summary>
-            <article className="sheet">{a.doc}</article>
+            <Preview text={a.doc} rich={a.rich} />
           </details>
           {a.state === "Approved" && (
             <Link href={path(p, "tasks")}>Plan tasks ↗</Link>

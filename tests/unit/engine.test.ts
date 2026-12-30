@@ -1,9 +1,8 @@
+import { seeded, examples, reply } from "./fixtures";
 import { describe, it, expect } from "vitest";
 import {
-  init,
   ingest,
   review,
-  reply,
   current,
   included,
   readiness,
@@ -13,12 +12,11 @@ import {
   money,
   dependencies,
   questions,
-  examples,
   cost,
 } from "../../src/lib/engine";
 describe("Evidence and review", () => {
   it("keeps exclusions out of deliverables", () => {
-    const p = init(true).projects[0];
+    const p = seeded().projects[0];
     expect(included(p).map((x) => x.title)).toEqual([
       "three-page website",
       "Home page",
@@ -34,7 +32,7 @@ describe("Evidence and review", () => {
     expect(questions(p)).toContain("menuOwner");
   });
   it("resolves multiple answers while retaining a proposed reversal", () => {
-    const w = init(true),
+    const w = seeded(),
       p = w.projects[0],
       initial = cost(p);
     ingest(w, p, reply, "WhatsApp");
@@ -50,7 +48,7 @@ describe("Evidence and review", () => {
     expect(cost(p)).toEqual(initial);
   });
   it("rejects duplicate text and invalid quotes", () => {
-    const w = init(true),
+    const w = seeded(),
       p = w.projects[0];
     expect(() => ingest(w, p, examples[0][2], "WhatsApp")).toThrow("Duplicate");
     expect(() =>
@@ -58,19 +56,20 @@ describe("Evidence and review", () => {
     ).toThrow("Unsupported");
   });
   it("stops automatic messages on takeover", () => {
-    const w = init(true),
+    const w = seeded(),
       p = w.projects[0];
-    p.mode = "Autopilot";
+    p.mode = "Assisted follow-up";
     w.profile.auto = "yes";
     ingest(w, p, "Include blog", "Manual");
+    expect(p.followup?.message).toContain("budget");
     p.mode = "Manual";
+    delete p.followup;
     ingest(w, p, "Add chat", "Manual");
-    expect(p.messages.filter((x) => x.out)).toHaveLength(1);
+    expect(p.followup).toBeUndefined();
+    expect(p.messages.filter((x) => x.out)).toHaveLength(0);
   });
   it("handles empty readiness", () =>
-    expect(
-      readiness({ ...init(true).projects[0], req: [] }).percent,
-    ).toBeNull());
+    expect(readiness({ ...seeded().projects[0], req: [] }).percent).toBeNull());
   it("uses minor units and sequential testing", () => {
     expect(
       estimate(40, {

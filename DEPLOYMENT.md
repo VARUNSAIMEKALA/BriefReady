@@ -1,7 +1,10 @@
-# Deployment checklist
+# Deployment
 
-1. Follow INTEGRATIONS.md to prepare Supabase. Review all policies and verify tenant isolation, OAuth redirects, storage access and account deletion in a test project.
-2. Install Node 24, run npm ci, then the checks in TESTING.md. Use npm run dev for local development or npm run start after npm run build. The single-process local demo needs a persistent writable working directory.
-3. For a Vercel staging project select Next.js, repository root, Node 24, npm ci and npm run build. Set DEMO_MODE_ENABLED=false because serverless local files are not durable. Supply Supabase settings and NEXT_PUBLIC_APP_URL before building. Configure the final HTTPS URLs in Supabase, Google and Meta. Separate preview and production credentials. Never expose the service key.
-4. Run worker/run.mjs on a separate trusted process if testing Meta. A hosted server cannot reach localhost on your workstation. Configure private connectivity before enabling a speech service. Monitor quotas and timeouts, especially for files and inference.
-5. Test sign-up, recovery, onboarding, uploads, consent, a second account, links, revocation, export and deletion. Resolve the release blockers in IMPLEMENTATION_STATUS.md and SECURITY.md before public use. No external deployment, billing, OAuth grants or messages were authorised or performed.
+1. Use Node 24 with npm 11 on a Node server with file access. Run `npm ci` including the postinstall asset copy. Ship the public OCR and PDF worker assets and ensure the server package contains the Noto font files under node_modules/@expo-google-fonts.
+2. Create an isolated Supabase staging project. Follow DATABASE_SCHEMA.md. Back up existing installations and pause writers before applying migration 003. Keep the service role and OAuth secrets private.
+3. Follow CONFIGURATION_CHECKLIST.md. Turn off BR_LOCAL_AUTH. Set the HTTPS site origin before building. Configure allowed auth and Gmail redirect URIs separately. Keep development accounts, test senders and .env.local outside the deployment.
+4. Run the validation sequence in TESTING.md. Use a separate development checkout for local-account tests. Run `npm run build` with the final public settings then `npm run start`. Configure TLS, trusted proxy forwarding, log redaction, request limits, monitored backups and sufficient server timeouts for model calls, speech and document generation.
+5. Start an independent worker or authenticated scheduler for Meta delivery. Verify queue progress, token refresh, email verification, recovery, Google login and private review links in staging. Restrict testing to accounts and content you control. Live outbound tests require separate authorisation.
+6. Compare persisted scope and approval counts, test two identities and a viewer, then run an approved restore drill. Review external blockers in FINAL_QA_REPORT.md before release. Keep the previous build and its matching database backup available. Never run a pre-003 writer against migrated headers.
+
+No public deployment, production data change or real message delivery is part of this repair run.

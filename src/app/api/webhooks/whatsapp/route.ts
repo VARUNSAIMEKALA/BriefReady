@@ -14,13 +14,7 @@ export function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const raw = await req.text();
-    if (
-      !env.META_APP_SECRET ||
-      !env.WHATSAPP_WORKSPACE_ID ||
-      !env.WHATSAPP_PROJECT_ID ||
-      !env.WHATSAPP_TEST_SENDER ||
-      !env.WHATSAPP_PHONE_NUMBER_ID
-    )
+    if (!env.META_APP_SECRET || !env.WHATSAPP_PHONE_NUMBER_ID)
       throw new Failure("Configuration required", 503);
     const sig = Buffer.from(req.headers.get("x-hub-signature-256") || ""),
       expected = Buffer.from(
@@ -37,16 +31,34 @@ export async function POST(req: NextRequest) {
           ...(value.messages || []),
           ...(value.statuses || []),
         ]) {
-          if (!m.id || (m.from || m.recipient_id) !== env.WHATSAPP_TEST_SENDER)
-            continue;
+          const sender = m.from || m.recipient_id;
+          if (!m.id || !sender) continue;
+          const { data: route, error: lookup } = await admin()
+            .from("whatsapp_routes")
+            .select("workspace_id,project_id")
+            .eq("phone_id", value.metadata.phone_number_id)
+            .eq("sender", sender)
+            .maybeSingle();
+          if (lookup) throw lookup;
+          const destination =
+            route ||
+            (sender === env.WHATSAPP_TEST_SENDER &&
+            env.WHATSAPP_WORKSPACE_ID &&
+            env.WHATSAPP_PROJECT_ID
+              ? {
+                  workspace_id: env.WHATSAPP_WORKSPACE_ID,
+                  project_id: env.WHATSAPP_PROJECT_ID,
+                }
+              : null);
+          if (!destination) continue;
           const { error } = await admin()
             .from("processing_jobs")
             .upsert(
               {
-                workspace_id: env.WHATSAPP_WORKSPACE_ID,
+                workspace_id: destination.workspace_id,
                 external_id: m.id + ":" + (m.status || "in"),
                 provider: "whatsapp",
-                payload: { pid: env.WHATSAPP_PROJECT_ID, message: m },
+                payload: { pid: destination.project_id, message: m },
               },
               {
                 onConflict: "workspace_id,provider,external_id",

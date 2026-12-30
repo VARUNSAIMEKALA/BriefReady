@@ -1,3 +1,4 @@
+import { jsonBody } from "@/services/store";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -10,24 +11,56 @@ import {
   Failure,
   secret,
 } from "@/services/store";
-import { seal, open, exchange, sync } from "@/services/connectors";
+import {
+  seal,
+  open,
+  exchange,
+  sync,
+  grant,
+  conversations,
+  choices,
+} from "@/services/connectors";
 export async function POST(req: NextRequest) {
   try {
     check(req);
-    const { id } = await identity(req);
+    const { id, role } = await identity(req);
+    if (role !== "owner") throw new Failure("Owner access required", 403);
     if (id.length !== 36) throw new Failure("Sign in to connect Gmail", 403);
-    const { op, pid, thread } = z
+    const { op, pid, thread, email, message } = z
       .object({
-        op: z.enum(["connect", "disconnect", "sync"]),
+        op: z.enum([
+          "connect",
+          "disconnect",
+          "sync",
+          "status",
+          "messages",
+          "threads",
+        ]),
+        message: z
+          .string()
+          .regex(/^[a-f0-9]{6,40}$/i)
+          .optional(),
+        email: z.email().optional(),
         pid: z.uuid().optional(),
         thread: z
           .string()
           .regex(/^[a-f0-9]{6,40}$/i)
           .optional(),
       })
-      .parse(await req.json());
-    if (op === "sync" && pid && thread) return ok(await sync(id, pid, thread));
+      .parse(await jsonBody(req));
+    if (op === "status") {
+      await grant(id);
+      return ok("Connected");
+    }
+    if (op === "threads" && email) return ok(await conversations(id, email));
+    if (op === "messages" && thread && email)
+      return ok(await choices(id, thread, email));
+    if (op === "sync" && pid && thread && email && message)
+      return ok(await sync(id, pid, thread, email, message));
+    if (op !== "connect" && op !== "disconnect")
+      throw new Failure("Missing selection");
     if (op === "disconnect") {
+      await grant(id, true);
       const { error } = await admin()
         .from("integrations")
         .delete()
@@ -73,6 +106,8 @@ export async function GET(req: NextRequest) {
     const [id, state] = open(req.cookies.get("br-oauth")?.value || "").split(
       ":",
     );
+    if ((await identity(req)).id !== id)
+      throw new Failure("Account changed", 403);
     const code = req.nextUrl.searchParams.get("code");
     if (!state || state !== req.nextUrl.searchParams.get("state") || !code)
       throw new Failure("Invalid OAuth callback", 403);

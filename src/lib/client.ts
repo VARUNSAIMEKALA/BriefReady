@@ -1,10 +1,6 @@
-import { createClient } from "@supabase/supabase-js";
 import { createContext, useContext } from "react";
 import { Project, Workspace } from "./engine";
 import type { Input } from "./commands";
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-  key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-export const auth = url && key ? createClient(url, key) : null;
 export type Data = Workspace & { providers: Record<string, boolean> };
 export type Action = (input: Input) => Promise<Data | undefined>;
 export const Context = createContext<{
@@ -15,20 +11,26 @@ export const Context = createContext<{
 }>(null!);
 export const useWork = () => useContext(Context);
 export async function api<T>(body: unknown, path = "workspace") {
-  const jwt =
-    path !== "review" && sessionStorage.getItem("mode") !== "demo"
-      ? (await auth?.auth.getSession())?.data.session?.access_token
-      : null;
   const res = await fetch("/api/" + path, {
     method: "POST",
     headers: {
+      ...([
+        "workspace",
+        "integrations/gmail",
+        "integrations/whatsapp",
+        "jobs",
+        "assets",
+      ].includes(path) && sessionStorage.getItem("team")
+        ? { "x-workspace": sessionStorage.getItem("team")! }
+        : {}),
       "Content-Type": "application/json",
-      ...(jwt ? { Authorization: "Bearer " + jwt } : {}),
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
   const json = await res.json();
+  if (res.status === 401 && path === "workspace")
+    location.replace("/login?expired=1");
   if (!json.success) throw Error(json.error.message);
   return json.data as T;
 }
@@ -38,8 +40,9 @@ export function values(form: HTMLFormElement) {
     string
   >;
 }
-export const date = (t: number) =>
+export const date = (t: number, timeZone?: string) =>
   new Date(t).toLocaleString("en-IN", {
+    timeZone,
     month: "short",
     day: "numeric",
     hour: "numeric",

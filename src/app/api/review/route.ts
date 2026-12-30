@@ -1,7 +1,18 @@
+import { jsonBody } from "@/services/store";
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { local } from "@/services/account";
 import { admin, load, save, check, ok, fail, Failure } from "@/services/store";
-import { record, included, current, cost, questions } from "@/lib/engine";
+import { analyse } from "@/services/ai";
+import {
+  ingest,
+  blockers,
+  record,
+  included,
+  current,
+  cost,
+  questions,
+} from "@/lib/engine";
 export async function POST(req: NextRequest) {
   try {
     check(req);
@@ -14,7 +25,7 @@ export async function POST(req: NextRequest) {
         state: z.enum(["Approved", "Changes requested"]).optional(),
         comment: z.string().trim().max(3000).default(""),
       })
-      .parse(await req.json());
+      .parse(await jsonBody(req));
     const id = token.split(".")[0],
       w = await load(id);
     const p = w.projects.find((p) => p.links.some((l) => l.token === token)),
@@ -24,12 +35,14 @@ export async function POST(req: NextRequest) {
     if (a.state === "Pending" && p.version !== a.version)
       throw new Failure("Outdated proposal. Request a new link.", 409);
     if (state) {
+      if (state === "Approved" && (a.draftOnly || blockers(a).length))
+        throw new Failure("Incomplete scope can only receive feedback", 409);
       if (a.state !== "Pending")
         throw new Failure("Decision already recorded", 409);
       if (state === "Changes requested" && !comment)
         throw new Failure("Please describe the change");
       if (asset) {
-        if (w.demo) throw new Failure("Assets require Supabase Storage");
+        if (local()) throw new Failure("Assets require Supabase Storage");
         const data = Buffer.from(asset, "base64");
         const ext =
           data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
@@ -48,14 +61,27 @@ export async function POST(req: NextRequest) {
         a.asset = path;
       }
       Object.assign(a, { state, comment, time: Date.now() });
+      if (comment)
+        ingest(
+          w,
+          p,
+          comment,
+          "Client review",
+          false,
+          "review:" + a.version + ":" + a.time,
+          await analyse(w, p, comment),
+        );
       record(w, p, "Client · " + state, false);
       await save(id, w);
     }
     return ok({
-      assets: !w.demo,
+      draftOnly: a.draftOnly || blockers(a).length > 0,
+      assets: !local(),
       name: p.name,
       client: p.client,
       doc: a.doc,
+      rich: a.rich,
+      kind: a.kind,
       version: a.version,
       state: a.state,
       comment: a.comment,

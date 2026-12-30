@@ -1,339 +1,486 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useForm } from "react-hook-form";
-import {
-  ArrowUpRight,
-  Stars,
-  Folder,
-  Mail,
-  Clock,
-  Stamp,
-  GitBranch,
-  Wallet,
-} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, date, download, path, useWork, values } from "@/lib/client";
-import {
-  cost,
-  current,
-  money,
-  Project,
-  questions,
-  readiness,
-} from "@/lib/engine";
+import { cost, current, money, Project, readiness } from "@/lib/engine";
+import { toast } from "sonner";
 const metrics = [
   "Active projects",
+  "Clients",
   "New enquiries",
-  "Awaiting replies",
+  "Unread conversations",
   "Pending approvals",
   "Scope changes",
   "Estimated pipeline",
 ];
-function filter(p: Project, i: number) {
+function filter(p: Project, i: number, now: number) {
+  if (i === 7) return p.archived;
+  if (p.archived) return false;
+  const inbound = p.messages.filter((m) => !m.out);
   return [
-    !p.archived,
+    true,
+    true,
+    p.unread && inbound.length === 1,
     p.unread,
-    p.messages.at(-1)?.out,
     p.links.some(
-      (a) =>
-        a.state === "Pending" &&
-        a.version === p.version &&
-        a.expires > Date.now(),
+      (l) =>
+        l.state === "Pending" && l.version === p.version && l.expires > now,
     ),
     current(p).some((r) => r.change && r.review !== "Accepted"),
     true,
   ][i];
 }
 export function Overview({ analytics }: { analytics: boolean }) {
-  const { w, p } = useWork(),
-    [days, set] = useState(0);
-  const [now] = useState(Date.now);
-  const list = w.projects.filter(
-    (x) => !days || now - x.history.at(-1)!.at <= days * 86400000,
+  const { w } = useWork(),
+    [days, set] = useState(0),
+    [now] = useState(Date.now);
+  const active = w.projects.filter(
+    (x) =>
+      !x.archived && (!days || now - x.history.at(-1)!.at < days * 86400000),
   );
-  const hour = +new Date().toLocaleString("en-GB", {
+  const pending = active.filter(
+    (x) =>
+      current(x).some((r) => r.review !== "Accepted") ||
+      filter(x, 4, now) ||
+      x.unread,
+  );
+  const hour = +new Date(now).toLocaleString("en-GB", {
     hour: "2-digit",
     timeZone: w.profile.timezone || "Asia/Kolkata",
   });
-  const pending = list.flatMap((x) =>
-    current(x).filter((r) => r.review !== "Accepted"),
+  const currencies = Array.from(new Set(active.map((x) => x.currency)));
+  const pipeline =
+    currencies
+      .map((unit) =>
+        money(
+          active
+            .filter((x) => x.currency === unit)
+            .reduce((s, p) => s + cost(p).total, 0),
+          unit,
+        ),
+      )
+      .join(" + ") || money(0, w.profile.currency);
+  const period = (
+    <select
+      aria-label="Activity period"
+      value={days}
+      onChange={(e) => set(+e.target.value)}
+    >
+      <option value="0">All time</option>
+      <option value="7">Active in 7 days</option>
+      <option value="30">Active in 30 days</option>
+    </select>
   );
-  const events = w.events.filter((e) => list.some((p) => p.id === e.pid));
+  if (analytics) {
+    const messages = active.flatMap((p) => p.messages),
+      tasks = active.flatMap((p) => p.tasks),
+      changes = active.flatMap((p) => p.req.filter((r) => r.change));
+    return (
+      <>
+        <div className="row spread">
+          <h1>Analytics</h1>
+          {period}
+        </div>
+        <div className="columns">
+          <div className="card stack">
+            <h2>Delivery</h2>
+            <p>
+              Approved projects ·{" "}
+              {
+                active.filter((p) =>
+                  p.links.some((l) => l.state === "Approved"),
+                ).length
+              }{" "}
+              / {active.length}
+            </p>
+            <p>
+              Tasks completed ·{" "}
+              {tasks.filter((t) => t.stage === "Completed").length} /{" "}
+              {tasks.length}
+            </p>
+            <p>Estimated pipeline · {pipeline}</p>
+            <p>
+              AI requests · {w.profile.requests || 0} {w.profile.usageDay}
+            </p>
+          </div>
+          <div className="card stack">
+            <h2>Communication</h2>
+            {[
+              "Manual",
+              "Gmail",
+              "WhatsApp",
+              "Document",
+              "Transcript",
+              "Client review",
+            ].map((c) => (
+              <div className="item" key={c}>
+                {c}
+                <strong>
+                  {messages.filter((m) => m.channel === c).length}
+                </strong>
+              </div>
+            ))}
+          </div>
+          <div className="card stack">
+            <h2>Scope changes</h2>
+            {[
+              "Pending",
+              "Clarify",
+              "Accepted",
+              "Rejected",
+              "Replaced",
+              "Future",
+              "Negotiate",
+            ].map((s) => (
+              <p key={s}>
+                {s} · {changes.filter((r) => r.review === s).length}
+              </p>
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div className="row spread">
-        <div>
-          <h1>
-            {analytics
-              ? "Analytics"
-              : "Good " +
-                (hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening") +
-                ", " +
-                (w.profile.name || "there") +
-                "."}
-          </h1>
-          <small>Here is what needs your attention today.</small>
-        </div>
-        <select
-          aria-label="Activity period"
-          value={days}
-          onChange={(e) => set(+e.target.value)}
-        >
-          <option value="0">All time</option>
-          <option value="7">Active in 7 days</option>
-          <option value="30">Active in 30 days</option>
-        </select>
+        <h1>
+          Good {hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"},{" "}
+          {w.profile.name || "there"}.
+        </h1>
+        {period}
       </div>
-      {!p ? (
-        <div className="card stack">
-          <Link href="/projects/new">Create your first project ↗</Link>
-          <Link href="/projects/new">Import a conversation</Link>
-          <Link href="/demo">Explore demo workspace</Link>
+      <div className="metrics">
+        {metrics.map((m, i) => (
+          <Link
+            className="card"
+            key={m}
+            href={
+              i === 1 ? "/clients" : "/projects?filter=" + i + "&days=" + days
+            }
+          >
+            <small>{m}</small>
+            <h2>
+              {i === 6
+                ? pipeline
+                : i === 1
+                  ? w.clients.filter((x) => !x.archived).length
+                  : active.filter((x) => filter(x, i, now)).length}
+            </h2>
+          </Link>
+        ))}
+      </div>
+      {!active.length ? (
+        <div className="brief stack">
+          <h2>Your first brief starts with a request.</h2>
+          <div className="row">
+            <Link href="/projects/new">Create your first project ↗</Link>
+            <Link href="/projects/new?import=1">Import a conversation</Link>
+            <Link href="/integrations">Connect an inbox</Link>
+          </div>
         </div>
       ) : (
-        <>
-          <div className="metrics">
-            {[Folder, Mail, Clock, Stamp, GitBranch, Wallet].map((Icon, i) => (
-              <Link
-                key={i}
-                className="card"
-                href={"/projects?filter=" + i + "&days=" + days}
-              >
-                <small>
-                  <Icon size={16} />
-                  {metrics[i]}
-                </small>
-                <h2>
-                  {i === 5
-                    ? money(
-                        list.reduce((s, p) => s + cost(p).total, 0),
-                        w.profile.currency,
-                      )
-                    : list.filter((x) => filter(x, i)).length}
-                </h2>
+        <div className="brief stack">
+          <h2>Daily brief</h2>
+          {pending.length
+            ? pending.map((x) => (
+                <Link
+                  href={path(
+                    x,
+                    x.unread
+                      ? "conversations"
+                      : filter(x, 4, now)
+                        ? "approvals"
+                        : "requirements",
+                  )}
+                  key={x.id}
+                >
+                  {x.name} ·{" "}
+                  {x.unread
+                    ? "Read message"
+                    : filter(x, 4, now)
+                      ? "Awaiting approval"
+                      : "Review requirements"}{" "}
+                  ↗
+                </Link>
+              ))
+            : "No outstanding reviews."}
+        </div>
+      )}
+      <div className="columns">
+        <div className="card">
+          <h2>Project readiness</h2>
+          {active.map((x) => (
+            <Link className="item" href={path(x)} key={x.id}>
+              {x.name}
+              <small>{readiness(x).percent ?? "—"}%</small>
+            </Link>
+          ))}
+          {!active.length && <small>No active projects</small>}
+        </div>
+        <div className="card">
+          <h2>Recent conversations</h2>
+          {!active.some((x) => x.messages.length) && (
+            <small>No conversations</small>
+          )}
+          {active
+            .filter((x) => x.messages.length)
+            .sort((a, b) => b.messages.at(-1)!.at - a.messages.at(-1)!.at)
+            .slice(0, 5)
+            .map((x) => (
+              <Link key={x.id} className="item" href={"/inbox/" + x.id}>
+                {x.client}
+                <small className="clip">{x.messages.at(-1)?.text}</small>
               </Link>
             ))}
-          </div>
-          <div className="brief stack">
-            <div className="row">
-              <Stars size={18} /> Daily brief ·{" "}
-              {w.demo ? "Local rules" : "Workspace summary"}
-            </div>
-            <h2>
-              {pending.length} requirements to review across {list.length}{" "}
-              projects.
-            </h2>
-            {list[0] && (
-              <Link href={"/inbox/" + list[0].id}>
-                Open {list[0].client}’s conversation ↗
-              </Link>
-            )}
-          </div>
-          {analytics && (
-            <div className="card stack">
-              <h2>Communication</h2>
-              {["Gmail", "WhatsApp", "Manual", "Document", "Transcript"].map(
-                (c) => (
-                  <div className="row spread" key={c}>
-                    {c}
-                    <strong>
-                      {
-                        list
-                          .flatMap((x) => x.messages)
-                          .filter((m) => m.channel === c).length
-                      }
-                    </strong>
-                  </div>
-                ),
-              )}
-              Approved projects ·{" "}
-              {
-                list.filter((x) => x.links.some((a) => a.state === "Approved"))
-                  .length
-              }{" "}
-              / {list.length}
-              <p>AI requests today · {w.profile.requests || 0}</p>
-            </div>
-          )}
-          <div className="columns">
-            <div className="card">
-              <div className="row spread">
-                <h2>Project readiness</h2>
-                <Link href="/projects">View all ↗</Link>
-              </div>
-              {list.map((x) => (
-                <Link className="item" href={path(x)} key={x.id}>
-                  <div>
-                    {x.name}
-                    <small>
-                      {x.client} · {questions(x).length} open questions
-                    </small>
-                  </div>
-                  <span>
-                    {readiness(x).percent ?? "—"}%{" "}
-                    <progress value={readiness(x).percent || 0} max="100" />
-                  </span>
-                </Link>
-              ))}
-            </div>
-            <div className="card">
-              <h2>Recent conversations</h2>
-              {list
-                .slice()
-                .sort(
-                  (a, b) =>
-                    (b.messages.at(-1)?.at || 0) - (a.messages.at(-1)?.at || 0),
-                )
-                .slice(0, 4)
-                .map((x) => (
-                  <Link className="item" href={"/inbox/" + x.id} key={x.id}>
-                    <div>
-                      {x.client} · {x.channel}
-                      <small className="clip">
-                        {x.messages.at(-1)?.text || "Start a conversation"}
-                      </small>
-                    </div>
-                    <ArrowUpRight size={16} />
-                  </Link>
-                ))}
-            </div>
-            <div className="card">
-              <h2>Activity</h2>
-              {events.slice(0, 5).map((e, i) => (
-                <Link
-                  key={i}
-                  className="item"
-                  href={"/projects/" + e.pid + "/history"}
-                >
-                  {e.label}
-                  <small>{date(e.at)}</small>
-                </Link>
-              ))}
-            </div>
-            <div className="card">
-              <h2>Deadlines & documents</h2>
-              {list.map((x) => (
-                <Link key={x.id} className="item" href={path(x, "documents")}>
-                  {x.name}
-                  <small>
-                    {current(x).find((r) => r.key === "deadline")?.title ||
-                      "Date pending"}{" "}
-                    · {x.doc ? x.kind : "No draft"}
-                  </small>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </>
-      )}
+        </div>
+      </div>
+      <div className="card">
+        <h2>Activity</h2>
+        {w.events.slice(0, 6).map((e, i) => (
+          <Link
+            className="item"
+            href={"/projects/" + e.pid + "/history"}
+            key={i}
+          >
+            {e.label}
+            <small>{date(e.at, w.profile.timezone)}</small>
+          </Link>
+        ))}
+      </div>
     </>
   );
 }
 export function Directory({ clients, id }: { clients: boolean; id?: string }) {
-  const { w } = useWork(),
+  const { w, act, busy } = useWork(),
+    router = useRouter(),
     params = useSearchParams(),
-    [term, set] = useState("");
-  const f = Number(params.get("filter") ?? 5),
-    days = Number(params.get("days"));
-  const [now] = useState(Date.now);
+    [term, set] = useState(""),
+    [now] = useState(Date.now);
+  const i = Number(params.get("filter") || 0),
+    days = Number(params.get("days") || 0),
+    q = term.toLowerCase();
+  const client = w.clients.find((c) => c.id === id);
+  if (id && !client) return <p>Client not found</p>;
   const list = w.projects.filter(
-    (x) =>
-      (!id || x.id === id) &&
-      filter(x, f) &&
-      (!days || now - x.history.at(-1)!.at <= days * 86400000) &&
-      (x.name + x.client).toLowerCase().includes(term.toLowerCase()),
+    (p) =>
+      (client ? p.clientId === id : filter(p, i, now)) &&
+      (!days || now - p.history.at(-1)!.at < days * 86400000) &&
+      (p.name + p.client).toLowerCase().includes(q),
   );
   return (
     <>
-      <h1>
-        {clients ? "Clients" : params.has("filter") ? metrics[f] : "Projects"}
-      </h1>
+      <div className="row spread">
+        <h1>
+          {clients
+            ? client?.name || "Clients"
+            : i === 7
+              ? "Archived projects"
+              : metrics[i] || "Projects"}
+        </h1>
+        {!clients && (
+          <Link href={i === 7 ? "/projects" : "/projects?filter=7"}>
+            {i === 7 ? "Active projects" : "Archived projects"} ↗
+          </Link>
+        )}
+      </div>
+      {clients && (
+        <form
+          className="card stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget,
+              fields = values(form);
+            const data = await act({
+              op: "client",
+              name: fields.name,
+              id,
+              fields,
+            });
+            if (data && !id) {
+              form.reset();
+              router.push("/clients/" + data.clients.at(-1)!.id);
+            }
+          }}
+        >
+          <div className="columns">
+            <label>
+              Client name
+              <input required name="name" defaultValue={client?.name} />
+            </label>
+            <label>
+              Email
+              <input type="email" name="email" defaultValue={client?.email} />
+            </label>
+            <label>
+              Phone · international digits
+              <input
+                pattern="[0-9]{7,15}"
+                name="phone"
+                defaultValue={client?.phone}
+              />
+            </label>
+            {client && (
+              <label>
+                <input
+                  type="checkbox"
+                  name="archived"
+                  value="yes"
+                  defaultChecked={client.archived}
+                />{" "}
+                Archived
+              </label>
+            )}
+          </div>
+          <Button disabled={busy}>
+            {id ? "Save client" : "Create client"}
+          </Button>
+          {id && !client?.archived && (
+            <Link href={"/projects/new?client=" + id}>
+              Create linked project ↗
+            </Link>
+          )}
+        </form>
+      )}
       <input
-        placeholder="Find a client or project"
-        aria-label="Filter"
+        aria-label="Filter directory"
+        placeholder="Find by name"
         onChange={(e) => set(e.target.value)}
       />
       <div className="card">
-        {list.map((x) => (
-          <div className="item" key={x.id}>
-            <Link
-              href={
-                clients && !id
-                  ? "/clients/" + x.id
-                  : path(
-                      x,
-                      f === 4
-                        ? "scope"
-                        : f === 3
-                          ? "approvals"
-                          : "requirements",
-                    )
-              }
-            >
-              {clients ? x.client : x.name}
-              <small>
-                {clients ? x.name : x.client} · {x.channel}
-              </small>
-            </Link>
-            <Link href={"/inbox/" + x.id}>Conversation ↗</Link>
-          </div>
-        ))}
-        {!list.length && "No matches"}
+        {clients && !id ? (
+          <>
+            {" "}
+            {w.clients
+              .filter((x) => x.name.toLowerCase().includes(q))
+              .map((x) => (
+                <Link className="item" key={x.id} href={"/clients/" + x.id}>
+                  {x.name}
+                  <small>
+                    {x.archived
+                      ? "Archived"
+                      : w.projects.filter((p) => p.clientId === x.id).length +
+                        " projects"}
+                  </small>
+                </Link>
+              ))}
+            {!w.clients.length && "No clients yet."}
+          </>
+        ) : (
+          <>
+            {list.map((x) => (
+              <div className="item" key={x.id}>
+                <Link
+                  href={path(
+                    x,
+                    i === 5 ? "scope" : i === 4 ? "approvals" : "requirements",
+                  )}
+                >
+                  {x.name}
+                  <small>
+                    {x.client} · {x.channel}
+                  </small>
+                </Link>
+                <Link href={"/inbox/" + x.id}>Conversation ↗</Link>
+                <button onClick={() => act({ op: "archive", pid: x.id })}>
+                  {x.archived ? "Unarchive" : "Archive"}
+                </button>
+              </div>
+            ))}
+            {!list.length && "No matching projects."}
+          </>
+        )}
       </div>
     </>
   );
 }
 export function NewProject() {
-  const { register, handleSubmit } = useForm<{
-      name: string;
-      client: string;
-      text: string;
-      channel: "Gmail" | "WhatsApp" | "Manual";
-    }>(),
-    { act, busy, w } = useWork(),
-    router = useRouter();
+  const { act, busy, w } = useWork(),
+    router = useRouter(),
+    params = useSearchParams(),
+    [id, pick] = useState(params.get("client") || ""),
+    [analyse, set] = useState(true);
   return (
     <form
-      className="card stack wide"
-      onSubmit={handleSubmit(async (v) => {
-        const d = await act({ op: "create", ...v });
-        if (d) router.push(path(d.projects[0]));
-      })}
+      className="stack wide card"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const fields = values(e.currentTarget);
+        const data = await act({
+          op: "create",
+          id,
+          name: fields.name,
+          client: w.clients.find((c) => c.id === id)?.name || fields.client,
+          text: fields.text || "",
+          channel: fields.channel as "Manual",
+          fields: { analyse: analyse ? "yes" : "no" },
+        });
+        if (data) router.push(path(data.projects[0]));
+      }}
     >
       <h1>New project</h1>
       <label>
         Project name
-        <input required maxLength={120} {...register("name")} />
+        <input name="name" required maxLength={120} />
       </label>
       <label>
-        Client name
-        <input required maxLength={120} {...register("client")} />
-      </label>
-      <label>
-        Conversation source
-        <select {...register("channel")}>
-          <option>Manual</option>
-          <option>WhatsApp</option>
-          <option>Gmail</option>
+        Link client
+        <select value={id} onChange={(e) => pick(e.target.value)}>
+          <option value="">New client</option>
+          {w.clients
+            .filter((c) => !c.archived)
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
         </select>
       </label>
+      {!id && (
+        <label>
+          Client name
+          <input name="client" required maxLength={120} />
+        </label>
+      )}
       <label>
-        Client message
-        <textarea
-          placeholder="Paste the original conversation…"
-          {...register("text")}
-        />
+        <input
+          type="checkbox"
+          checked={analyse}
+          onChange={(e) => set(e.target.checked)}
+        />{" "}
+        Analyse a client request now
       </label>
-      <small>
-        {w.demo
-          ? "Demo mode · fictional data only"
-          : w.providers.Gemini || w.providers.Ollama
-            ? "Configured AI provider will process this message."
-            : "Local analysis"}
-      </small>
+      <div hidden={!analyse}>
+        <label>
+          Conversation source
+          <select name="channel">
+            <option>Manual</option>
+            <option>WhatsApp</option>
+            <option>Gmail</option>
+          </select>
+        </label>
+        <label>
+          Client message
+          <textarea
+            name="text"
+            required={analyse}
+            disabled={!analyse}
+            maxLength={30000}
+          />
+        </label>
+        <small>
+          {w.profile.ai !== "off" && (w.providers.Gemini || w.providers.Ollama)
+            ? "Your configured AI provider will process this request."
+            : "Limited local rules · review every result"}
+        </small>
+      </div>
       <Button disabled={busy}>
-        {busy ? "Analysing…" : "Create & analyse"}
+        {busy
+          ? "Creating…"
+          : analyse
+            ? "Create & analyse"
+            : "Create empty project"}
       </Button>
     </form>
   );
@@ -351,7 +498,7 @@ const steps = [
     "timezone",
     "weekdays",
   ],
-  ["Communication", "language", "workingHours", "limit"],
+  ["Communication", "language", "workingHours", "limit", "followHours"],
   ["Integrations"],
 ];
 export function Profile({ onboarding }: { onboarding: boolean }) {
@@ -366,6 +513,8 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
     timezone: "Asia/Kolkata",
     language: "English",
     limit: "3",
+    followHours: "24",
+    weekdays: "12345",
   };
   return (
     <>
@@ -387,6 +536,7 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
               return alert("Use an IANA timezone");
             }
           }
+          if (onboarding && step === 5) fields.onboarded = "yes";
           if ((await act({ op: "profile", fields })) && onboarding) {
             if (step === 5) router.push("/dashboard");
             else set(step + 1);
@@ -403,7 +553,10 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
                     rate: "Hourly rate",
                     team: "Team size",
                     day: "Hours per day",
-                    limit: "Demo reply limit",
+                    limit: "Follow-up limit",
+                    followHours: "Reminder delay in hours",
+                    weekdays:
+                      "Working days (0 Sunday to 6 Saturday, e.g. 12345)",
                     photo: "Photo URL",
                     workingHours: "Working hours",
                   } as Record<string, string>
@@ -419,6 +572,25 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
                     required={["name", "team", "rate", "day", "limit"].includes(
                       k,
                     )}
+                    type={
+                      ["team", "day", "rate", "limit", "followHours"].includes(
+                        k,
+                      )
+                        ? "number"
+                        : "text"
+                    }
+                    min={1}
+                    max={
+                      (
+                        {
+                          team: 100,
+                          day: 24,
+                          rate: 100000,
+                          limit: 100,
+                          followHours: 720,
+                        } as Record<string, number>
+                      )[k]
+                    }
                     name={k}
                     defaultValue={w.profile[k] ?? defaults[k]}
                   />
@@ -435,6 +607,60 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
       {!onboarding && (
         <div className="card stack wide">
           <h2>Data & usage</h2>
+          <label>
+            <input
+              type="checkbox"
+              checked={w.profile.ai !== "off"}
+              onChange={(e) =>
+                act({
+                  op: "profile",
+                  fields: { ai: e.target.checked ? "on" : "off" },
+                })
+              }
+            />{" "}
+            Use configured AI for project content
+          </label>
+          {!w.local && (
+            <>
+              <small>
+                Workspace ID · {w.workspaceId} · {w.role}
+              </small>
+              <form
+                className="stack"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const f = values(e.currentTarget);
+                  await act({ op: "member", text: f.role, id: f.member });
+                }}
+              >
+                <label>
+                  Supabase user UUID
+                  <input name="member" required />
+                </label>
+                <select aria-label="Role" name="role">
+                  <option>viewer</option>
+                  <option>member</option>
+                  <option>admin</option>
+                  <option>remove</option>
+                </select>
+                <Button>Update access</Button>
+              </form>
+              <button
+                onClick={() => {
+                  const id = prompt(
+                    "Workspace UUID or blank for personal workspace",
+                  );
+                  if (id !== null) {
+                    sessionStorage.setItem("team", id);
+                    location.reload();
+                  }
+                }}
+              >
+                Switch workspace
+              </button>
+            </>
+          )}
+
           <p>
             AI requests · {w.profile.requests || 0} / Estimated token budget
             used · {w.profile.tokens || 0}
@@ -447,15 +673,6 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
             >
               Export data
             </button>
-            {w.demo && (
-              <button
-                onClick={() => {
-                  if (confirm("Reset all demo data?")) act({ op: "reset" });
-                }}
-              >
-                Reset demo
-              </button>
-            )}
             <button
               onClick={() => {
                 if (
@@ -476,6 +693,7 @@ export function Profile({ onboarding }: { onboarding: boolean }) {
 }
 export function Operations({ route }: { route: string }) {
   const { w, act } = useWork(),
+    [now] = useState(Date.now),
     [unread, set] = useState(false);
   if (route === "integrations")
     return (
@@ -484,26 +702,19 @@ export function Operations({ route }: { route: string }) {
         <div className="card">
           {Object.entries({
             ...w.providers,
-            GitHub: false,
-            Calendar: false,
           }).map(([key, v]) => (
             <div className="item" key={key}>
               {key}
               <small>
                 {v
-                  ? "Configured · " +
-                    (w.demo ? "disabled in demo" : "unverified")
-                  : ["Calendar", "GitHub"].includes(key)
-                    ? "Planned"
-                    : "Configuration required"}
+                  ? "Configured · connection not verified"
+                  : "Configuration required"}{" "}
               </small>
             </div>
           ))}
-          {w.demo && (
-            <Link href="/inbox">Try the demo connector in Inbox ↗</Link>
-          )}
         </div>
-        {!w.demo && <Gmail />}
+        <Gmail />
+        <Jobs />{" "}
       </>
     );
   return (
@@ -513,14 +724,15 @@ export function Operations({ route }: { route: string }) {
         <div className="card stack">
           <h2>Incoming message → ask missing questions</h2>
           <p>
-            Demo only. Requires Autopilot in the conversation. Human takeover
-            stops new replies. Limit · {w.profile.limit || 3} per thread.
+            Prepare a follow-up draft for conversations with Assisted follow-up
+            enabled. Sending always requires a human. Limit ·{" "}
+            {w.profile.limit || 3} per thread.{" "}
           </p>
           <label>
             <input
               type="checkbox"
               checked={w.profile.auto === "yes"}
-              disabled={!w.demo}
+
               onChange={(e) =>
                 act({
                   op: "profile",
@@ -528,8 +740,19 @@ export function Operations({ route }: { route: string }) {
                 })
               }
             />{" "}
-            Enable routine clarifications
+            Enable clarification reminders
           </label>
+          {w.profile.auto === "yes" &&
+            w.projects
+              .filter((p) => p.followup && p.mode === "Assisted follow-up")
+              .map((p) => (
+                <Link key={p.id} href={"/inbox/" + p.id}>
+                  {p.name} ·{" "}
+                  {p.followup!.due <= now
+                    ? "Ready for review"
+                    : date(p.followup!.due, w.profile.timezone)}
+                </Link>
+              ))}
         </div>
       ) : (
         <div className="actions">
@@ -549,7 +772,7 @@ export function Operations({ route }: { route: string }) {
               href={"/projects/" + e.pid + "/history"}
             >
               {e.label}
-              <small>{date(e.at)}</small>
+              <small>{date(e.at, w.profile.timezone)}</small>
             </Link>
           ))}
       </div>
@@ -558,22 +781,48 @@ export function Operations({ route }: { route: string }) {
 }
 function Gmail() {
   const { w } = useWork(),
-    [status, set] = useState(""),
-    [busy, wait] = useState(false);
+    [status, set] = useState("Check connection before importing"),
+    [busy, wait] = useState(false),
+    [email, write] = useState(""),
+    [messages, options] = useState<{ id: string; title: string }[]>([]),
+    [thread, choose] = useState(""),
+    [threads, list] = useState<{ id: string; title: string }[]>([]);
   async function request(op: string, fields?: Record<string, string>) {
+    if (busy) return;
     wait(true);
+    set(op === "sync" ? "Syncing…" : "Checking…");
     try {
-      const result = await api<string | number>(
+      const data = await api<string | number | typeof threads>(
         { op, ...fields },
         "integrations/gmail",
       );
-      if (op === "connect") location.assign(String(result));
-      else
+      if (op === "connect") location.assign(String(data));
+      else if (Array.isArray(data)) {
+        if (op === "messages") {
+          options(data);
+          set(
+            data.length ? "Choose a message to import" : "No matching messages",
+          );
+        } else {
+          list(data);
+          options([]);
+          choose("");
+          set(data.length ? "Select a conversation" : "No matching threads");
+        }
+      } else {
+        if (op === "disconnect" || op === "sync") {
+          list([]);
+          options([]);
+          choose("");
+        }
         set(
           op === "sync"
-            ? result + " messages imported"
-            : "Local connection removed",
+            ? data + " message imported. Search again for subsequent replies."
+            : op === "disconnect"
+              ? "Disconnected"
+              : String(data),
         );
+      }
     } catch (e) {
       set((e as Error).message);
     } finally {
@@ -581,50 +830,209 @@ function Gmail() {
     }
   }
   return (
-    <form
-      className="card stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        request("sync", values(e.currentTarget));
-      }}
-    >
-      <h3>Gmail · selected thread</h3>
+    <div className="card stack">
+      <h2>Gmail</h2>
+      <p role="status">
+        {w.local ? "Requires a configured Supabase account" : status}
+      </p>
       <div className="actions">
-        <button
-          disabled={busy}
-          type="button"
-          onClick={() => request("connect")}
-        >
-          Connect Gmail
-        </button>
-        <button
-          disabled={busy}
-          type="button"
-          onClick={() => request("disconnect")}
-        >
-          Disconnect
-        </button>
+        {["connect", "status", "disconnect"].map((op) => (
+          <button
+            disabled={
+              busy || w.local || !w.providers.Gmail || w.role !== "owner"
+            }
+            key={op}
+            onClick={() => request(op)}
+          >
+            {op}
+          </button>
+        ))}
       </div>
-      <label>
-        Project
-        <select name="pid" required>
-          {w.projects.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Gmail API thread ID
-        <input name="thread" required pattern="[a-fA-F0-9]{6,40}" />
-      </label>
-      <small>
-        Only select an authorised project conversation. Imported text is
-        processed by your configured analysis provider.
-      </small>
-      <Button disabled={busy}>{busy ? "Working…" : "Sync thread"}</Button>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          request("threads", { email });
+        }}
+      >
+        <label>
+          Authorised client address
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => {
+              write(e.target.value);
+              list([]);
+            }}
+          />
+        </label>
+        <Button disabled={busy || w.local || !w.providers.Gmail}>
+          Find client threads
+        </Button>
+      </form>
+      {threads.length > 0 && (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            request(messages.length ? "sync" : "messages", {
+              ...values(e.currentTarget),
+              email,
+            });
+          }}
+        >
+          <label>
+            Thread
+            <select
+              name="thread"
+              required
+              value={thread}
+              onChange={(e) => {
+                choose(e.target.value);
+                options([]);
+              }}
+            >
+              <option value="">Choose thread</option>
+              {threads.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Project
+            <select required name="pid">
+              {w.projects.map((x) => (
+                <option value={x.id} key={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {messages.length > 0 && (
+            <label>
+              Message · UTC
+              <select required name="message">
+                {messages.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <Button disabled={busy}>
+            {messages.length
+              ? "Import selected message"
+              : "List authorised messages"}
+          </Button>
+        </form>
+      )}
+      <WhatsApp />
+      {w.events
+        .filter((e) => e.label.startsWith("Gmail sync"))
+        .slice(0, 5)
+        .map((e, i) => (
+          <small key={i}>
+            {date(e.at, w.profile.timezone)} · {e.label}
+          </small>
+        ))}
+    </div>
+  );
+}
+function Jobs() {
+  const { w } = useWork(),
+    [jobs, set] = useState<
+      {
+        id: string;
+        provider: string;
+        status: string;
+        attempts: number;
+        last_error: string;
+      }[]
+    >([]);
+  async function refresh(retry?: string) {
+    try {
+      set(await api({ retry }, "jobs"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+  return (
+    <div className="card stack">
+      <h2>Background processing</h2>
+      <Button disabled={w.local} onClick={() => refresh()}>
+        Refresh queue
+      </Button>
+      {jobs.map((j) => (
+        <div className="item" key={j.id}>
+          {j.provider} · {j.status} · {j.attempts}/3 attempts {j.last_error}
+          {j.status === "failed" && (
+            <button onClick={() => refresh(j.id)}>Retry</button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+function WhatsApp() {
+  const { w } = useWork(),
+    [status, set] = useState("Authorised routes require administrator setup."),
+    [routes, show] = useState<{ project_id: string; sender: string }[]>([]),
+    [busy, wait] = useState(false);
+  async function verify(disconnect?: string) {
+    wait(true);
+    try {
+      const data = await api<typeof routes>(
+        { disconnect },
+        "integrations/whatsapp",
+      );
+      show(data);
+      set(
+        disconnect
+          ? "Route disconnected"
+          : data.length
+            ? "Connected · provider verified"
+            : "Provider verified · no sender routes",
+      );
+    } catch (e) {
+      set((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <h2>WhatsApp Business</h2>
       <p role="status">{status}</p>
-    </form>
+      <p>
+        Map authorised senders to projects before importing. Reviewed text
+        replies are available for 24 hours from the latest client message.
+      </p>
+      <Button
+        disabled={
+          busy || w.local || w.role !== "owner" || !w.providers.WhatsApp
+        }
+        onClick={() => verify()}
+      >
+        Verify WhatsApp connection
+      </Button>
+      {routes.map((r) => (
+        <div key={r.sender} className="row">
+          {w.projects.find((p) => p.id === r.project_id)?.name} · {r.sender}
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (confirm("Stop routing this sender to the project?"))
+                verify(r.sender);
+            }}
+          >
+            Disconnect sender
+          </button>
+        </div>
+      ))}
+    </>
   );
 }

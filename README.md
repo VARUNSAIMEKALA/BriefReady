@@ -1,28 +1,26 @@
 # BriefReady
 
-Every project starts with a conversation. BriefReady turns messages into a versioned scope, a working estimate, a proposal and a task board. This is a hackathon build. See [implementation status](IMPLEMENTATION_STATUS.md) before using client data.
+BriefReady turns a client request into reviewable scope, an estimate, editable documents and a shareable approval. Each project keeps its own messages, decisions, pricing, document versions and tasks.
 
-## Windows 11 · PowerShell
+## Run locally
 
-Install Git and Node.js 24 LTS, then start a fresh PowerShell window. With this checkout on disk, change to the folder containing package.json.
+Use Node 24 and npm 11. From the repository root run `npm ci` and `npm run dev`. Open [localhost](http://localhost:3000). The install script copies the PDF reader, local OCR worker and English, Telugu and Hindi recognition data to ignored public assets.
 
-```powershell
-cd C:\Projects\BriefReady
-node --version
-npm.cmd ci
-Copy-Item .env.example .env.local
-npm.cmd run dev
-```
+- [Organise a request](http://localhost:3000/#organise) runs in the browser without an account. Paste your request, review the checklist and evidence, edit the text and download it before leaving the page.
+- For persistent development accounts set `BR_LOCAL_AUTH=true` in a private `.env.local` and leave the Supabase URL empty. Restart the server. Register with an email and a new password. SQLite data is private to this installation. Google sign-in, email recovery, team access, messaging providers and review image storage need hosted configuration.
+- For hosted use follow [the configuration checklist](CONFIGURATION_CHECKLIST.md) and [deployment guide](DEPLOYMENT.md). Missing settings are identified in the application. There is no seeded workspace or public bypass.
 
-Skip Copy-Item if the file already exists. Blank settings are fine for the local demo. Open http://localhost:3000 and choose **Explore live demo**. The first development compile may take a minute. Stop the server with Ctrl+C. Use npm.cmd run build followed by npm.cmd run start for production locally. The lockfile also supports Linux with Node 24 and npm 11.
+## First project
 
-## Walkthrough
+1. Complete onboarding. Choose a currency, rates and an IANA time zone. Review the AI preference in Settings before importing private material.
+2. Open New project. Choose a client or enter a new one. Paste an authorised request or uncheck analysis to create an empty project.
+3. Inspect the highlighted quotes. Accept, reject or clarify each proposal. Record missing decisions or import the client's actual answers. Check for conflicts in Scope.
+4. Enter effort in Estimation. Save a scenario in Simulator to compare cost and finish dates. Check unestimated work before quoting.
+5. Generate a document. Switch on AI only if a provider is configured. Edit, preview, save and export. Reopen prior versions from the library and save a reviewed copy before sharing.
+6. Request draft feedback for unresolved work. Final approval requires reviewed scope. Share the link privately. Generate tasks from an approved snapshot. Subsequent messages remain separate from that snapshot.
 
-1. Open Inbox and select Mira. Inspect the original message. In Requirements, inspect the separate exclusion of ordering. The demo has already reviewed the explicit statements.
-2. To preserve a first baseline, open Documents, generate a Project Brief, follow Continue to approvals, create a link and open the client review. Approve the scope, then return to the workspace.
-3. In Mira’s conversation choose Generate questions, copy or record the reply, then Simulate client reply and Import & analyse. No external messages leave the app.
-4. Inspect Scope. Reject or accept the ordering reversal. In Requirements review the launch date, contact details and menu ownership. Edit module hours. Open Estimation, adjust costs, and compare alternatives in Project Simulator.
-5. Regenerate the document, export PDF, DOCX or Markdown, and share the new draft. Tasks → Generate tasks uses the latest approved baseline. Check History for the progression. Settings → Reset demo replaces the sample workspace.
-6. Start your own case from New project. Use fictional messages. Demo persistence needs a writable local disk and the same browser cookie. Share links work only while the server is reachable.
+## Project guides
 
-See [testing](TESTING.md), [deployment](DEPLOYMENT.md), [integration setup](INTEGRATIONS.md), [architecture](DATABASE_SCHEMA.md), [security](SECURITY.md), [API](API_DOCUMENTATION.md) and [AI boundaries](AI_ARCHITECTURE.md). The original brief is in PROJECT_SPECIFICATION.md. The supplied written visual direction is in DESIGN_SYSTEM.md. The original hero image was generated for this build because no design-reference files were present.
+[Implementation](IMPLEMENTATION_STATUS.md) · [Tracker](MASTER_BUG_TRACKER.md) · [QA results](FINAL_QA_REPORT.md) · [Test procedures](TESTING.md) · [AI](AI_ARCHITECTURE.md) · [Database](DATABASE_SCHEMA.md) · [HTTP API](API_DOCUMENTATION.md) · [Integrations](INTEGRATIONS.md) · [Security](SECURITY.md)
+
+Hosted provider verification is outstanding. Consult the QA report before deploying.

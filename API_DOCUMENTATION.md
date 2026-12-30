@@ -1,30 +1,37 @@
-# Server contracts
+# HTTP interface
 
-Send JSON with Content-Type application/json. Normal handlers return success, requestId and either data or error with code and message. Error statuses include 400 invalid content, 401 sign-in required, 403 forbidden, 404 missing records, 409 stale revisions or duplicate data, 410 expired link, 413 size limit, 429 throttling and 5xx configuration/provider failures. Routes use the Node runtime.
+Commands use same-origin POST with application/json and the signed-in browser's HTTP-only session cookies. A user can select an authorised team using the x-workspace header. The server looks up membership. Owner identity never comes from a body parameter. Typical responses contain success, data and requestId, or success false, error.code, error.message and requestId. Binary exports, transcription, callbacks, scheduler denial and webhook challenges have separate response shapes.
 
-## Workspace
+| Path | Request and behaviour |
+|---|---|
+| /api/auth | op signup, login, session, google, resend, forgot-password or reset-password. Use email and password where applicable. Successful interactive flows return next or message. |
+| /auth/callback | GET with provider code, optionally reset=1. Exchanges PKCE code and redirects to dashboard or reset form. |
+| /api/logout | Empty object. Ends the current session. |
+| /api/workspace | op read returns workspace, revision, provider configuration, base URL and role. Subsequent commands require rev. A repeat read with matching id, fields.role and rev can return unchanged true. |
+| /api/review | token alone reads a time-limited proposal. Add state Approved or Changes requested, comment and optional base64 asset to submit once. Feedback requires a comment. Draft-only links cannot approve. |
+| /api/assets | id is the review token. Authorised project owner or admin obtains a 60-second image download URL. |
+| /api/export | Provide format PDF or DOCX and exactly one of pid for the current authenticated draft or token for a review. Returns binary data. The server resolves text and status. Markdown and clipboard are local actions. |
+| /api/integrations/gmail | Owner commands connect, status, disconnect, threads with email, messages with email and thread, sync with email, thread, message and pid. GET handles the OAuth callback. |
+| /api/integrations/whatsapp | Owner sends an empty object to verify the business phone and read routes, or disconnect with sender digits to remove their route. |
+| /api/webhooks/whatsapp | GET performs subscription verification. POST requires Meta's raw-body signature and configured phone ID. |
+| /api/jobs | Empty object lists the most recent 40 owner jobs. retry is a failed job UUID. |
+| /api/worker | Scheduled POST with Authorization Bearer and CRON_SECRET. Returns completed job count. |
+| /api/transcribe | Authenticated POST of raw WAV, Ogg, WebM or MPEG audio. Returns worker text and language. |
 
-POST /api/workspace accepts the command schema in src/lib/commands.ts. The server derives the workspace from the Supabase access token (Authorization Bearer) or the HttpOnly demo cookie. Demo start returns a Set-Cookie header. Read the latest rev and pass it back with every write. A 409 requires a fresh read and a new decision. Do not automatically replay edits.
+## Workspace commands
 
-Examples in order, substituting actual revisions and IDs:
+Use the latest response revision for each mutation. Project operations require pid. Fields are a map of short strings. See src/lib/commands.ts for the shared schema.
 
-```json
-{"op":"demo"}
-{"op":"read"}
-{"op":"create","rev":1,"name":"Shop","client":"Mira","text":"Home page. No ordering."}
-{"op":"message","pid":"PROJECT_UUID","rev":2,"channel":"WhatsApp","text":"Add a blog"}
-{"op":"review","pid":"PROJECT_UUID","rev":3,"id":"REQUIREMENT_UUID","text":"Accepted"}
-```
+| op | Inputs |
+|---|---|
+| profile, member, delete, readAll | Profile fields, target user id with role in text, account deletion or mark notifications read. |
+| client, create | Client name, optional id and contact fields. For projects send name, client, optional linked client id, text, channel and fields.analyse. Analysis mode requires text. |
+| message, reply, send, mode, seen, archive | Import text, log an outgoing message, submit to a verified destination with latest inbound id, set communication mode in text, clear unread or toggle archival. |
+| manual, review, constraints, dependency | Original message id and quote in text with name, requirement id with decision in text, missing question key with human decision, or requirement id with Confirmed or Rejected. |
+| ask | Project question in text. The response includes answer and citations where supported. |
+| price, scenario | Pricing object. Scenarios also require a name, selected requirement UUIDs and fields for start, weekdays, holidays, target and budget. |
+| generate, document, openDocument | Document type in name and optional fields.ai=yes. Save text and optional rich paragraphs with active id. Open by document id and version number in hours. |
+| restore, share, revoke | History version in id, optional fields.review=draft, or review token in id. |
+| tasks, task | Create approved deliverables or update task id, stage and details. |
 
-Other operations include manual (existing message ID, exact text, name), reply (record only), price, scenario, restore, generate, document, share, revoke, tasks, task, mode, archive, seen, readAll, profile, delete and demo-only reset. A successful response generally contains the complete updated workspace. POST /api/logout clears the demo cookie.
-
-## Client and file routes
-
-- POST /api/review with token reads a restricted proposal. Include state Approved or Changes requested, comment and optional base64 asset to submit once. Changes require a nonempty comment. Signed-in workspaces accept one PNG or JPEG up to 300 KB. Expired, revoked or stale pending versions cannot be approved.
-- POST /api/assets with id set to the link token requires the workspace owner and returns a 60-second signed download URL.
-- POST /api/export renders caller-provided text, label and PDF or DOCX format to binary. This renderer does not read projects or certify status. Markdown is generated in browser.
-- POST /api/transcribe accepts raw audio for signed-in users when configured.
-
-## Connectors
-
-See INTEGRATIONS.md. POST /api/integrations/gmail accepts connect, disconnect and sync operations. GET is the OAuth callback. GET /api/webhooks/whatsapp handles hub challenges. POST accepts signed Meta events. POST /api/worker requires a bearer worker secret and processes up to three queued jobs.
+Bad input returns 400. Unauthenticated or forbidden operations return 401 or 403. Missing records return 404. Stale writes or reviews return 409. Revocation and expiry return 410 on review. Oversized JSON returns 413. Rate limits return 429. Do not automatically replay a send after a network failure.
