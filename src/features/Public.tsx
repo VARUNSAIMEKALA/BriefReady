@@ -3,61 +3,27 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
-import { api, values } from "@/lib/client";
+import { api, auth, values } from "@/lib/client";
 import { money, prompts } from "@/lib/engine";
 import { toast } from "sonner";
-import { Exports, Preview } from "./Exports";
+import { Exports } from "./Exports";
 export function Legal({ route }: { route: string }) {
   return (
     <main className="center paper stack">
       <Brand />
       <h1>{route === "privacy" ? "Privacy" : "Terms of use"}</h1>
       {route === "privacy"
-        ? "Personal data is stored in your workspace. Local organiser text stays in your browser. Configured workspaces may send project text to Gemini. Anyone with an active review link can read its proposal. Delete your workspace from Settings."
+        ? "Demo data is stored on the host until reset or deleted. Use fictional information only. Configured workspaces may send project text to Gemini. Anyone with an active review link can read its proposal. Delete your workspace from Settings."
         : "Use only content you have permission to process. Review all machine suggestions. Estimates are indicative. Scope approvals are product records, not certified digital signatures."}
     </main>
   );
 }
-import { useSearchParams } from "next/navigation";
-export function Auth({
-  route,
-  mode,
-  missing = [],
-}: {
-  route: string;
-  mode: string;
-  missing?: string[];
-}) {
+export function Auth({ route }: { route: string }) {
   const login = route === "login",
     sign = route === "signup",
     forgot = route === "forgot-password",
     reset = route === "reset-password";
-  const [busy, set] = useState(false),
-    [visible, show] = useState(false),
-    [message, note] = useState(""),
-    [email, write] = useState("");
-  const cloud = mode === "supabase";
-  const expired = useSearchParams().has("expired");
-  async function submit(op: string, password?: string) {
-    if (busy) return;
-    set(true);
-    note("");
-    try {
-      const data = await api<{ next?: string; message?: string }>(
-        { op, email: op === "google" || reset ? undefined : email, password },
-        "auth",
-      );
-      if (data.next) {
-        if (op !== "google")
-          localStorage.setItem("br-account", crypto.randomUUID());
-        location.assign(data.next);
-      } else note(data.message || "Check your email.");
-    } catch (e) {
-      note((e as Error).message);
-    } finally {
-      set(false);
-    }
-  }
+  const [busy, set] = useState(false);
   return (
     <main className="center stack paper">
       <Brand />
@@ -70,107 +36,92 @@ export function Auth({
               ? "Recover your account"
               : "Set a password"}
       </h1>
-      {expired && (
-        <p role="alert">
-          This link is invalid or expired. Request a fresh link in this browser.
-        </p>
-      )}
-      {mode === "missing" && (
-        <p role="status">
-          Account access requires Supabase configuration
-          {missing.length > 0 && missing.length < 3
-            ? " (missing: " + missing.join(", ") + ")"
-            : ""}
-          . You can still organise a request privately on this device.
-        </p>
-      )}
-      {mode === "local" && (
+      {!auth && (
         <p>
-          Local accounts on this server · Google, verification and email
-          recovery require Supabase.
+          Account access requires Supabase configuration. You can explore all
+          sample projects without an account.
         </p>
-      )}
-      {(login || sign) && (
-        <Button
-          secondary
-          disabled={busy || !cloud}
-          onClick={() => submit("google")}
-        >
-          Continue with Google
-        </Button>
       )}
       <form
         className="stack"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          submit(route, values(e.currentTarget).password);
+          if (!auth) return;
+          const { email, password } = values(e.currentTarget);
+          set(true);
+          try {
+            const redirectTo = location.origin + "/onboarding";
+            const { error } = login
+              ? await auth.auth.signInWithPassword({ email, password })
+              : sign
+                ? await auth.auth.signUp({
+                    email,
+                    password,
+                    options: { emailRedirectTo: redirectTo },
+                  })
+                : forgot
+                  ? await auth.auth.resetPasswordForEmail(email, {
+                      redirectTo: location.origin + "/reset-password",
+                    })
+                  : await auth.auth.updateUser({ password });
+            if (error) throw error;
+            sessionStorage.removeItem("mode");
+            if (sign || forgot) toast.success("Check your email to continue.");
+            else location.assign(reset ? "/login" : "/dashboard");
+          } catch (e) {
+            toast.error((e as Error).message);
+          } finally {
+            set(false);
+          }
         }}
       >
         {!reset && (
           <label>
             Email
-            <input
-              name="email"
-              autoComplete="email"
-              type="email"
-              value={email}
-              onChange={(e) => write(e.target.value)}
-              required
-            />
+            <input name="email" type="email" required />
           </label>
         )}
         {!forgot && (
-          <>
-            <label>
-              Password
-              <input
-                name="password"
-                type={visible ? "text" : "password"}
-                autoComplete={login ? "current-password" : "new-password"}
-                required
-                minLength={8}
-                maxLength={128}
-              />
-            </label>
-            <button type="button" onClick={() => show(!visible)}>
-              {visible ? "Hide" : "Show"} password
-            </button>
-          </>
+          <label>
+            Password
+            <input name="password" type="password" required minLength={8} />
+          </label>
         )}
-        <Button
-          disabled={busy || mode === "missing" || (!cloud && (forgot || reset))}
-        >
-          {busy
-            ? "Working…"
-            : login
-              ? "Sign in"
-              : sign
-                ? "Sign up"
-                : forgot
-                  ? "Send recovery link"
-                  : "Update password"}
+        <Button disabled={!auth || busy}>
+          {login
+            ? "Sign in"
+            : sign
+              ? "Sign up"
+              : forgot
+                ? "Send recovery link"
+                : "Update password"}
         </Button>
       </form>
-      <p role="status">{message}</p>
+      {(login || sign) && auth && (
+        <Button
+          secondary
+          onClick={() => {
+            sessionStorage.removeItem("mode");
+            auth?.auth.signInWithOAuth({
+              provider: "google",
+              options: { redirectTo: location.origin + "/dashboard" },
+            });
+          }}
+        >
+          Continue with Google
+        </Button>
+      )}
       <div className="row">
         <Link href={login ? "/signup" : "/login"}>
           {login ? "Create account" : "Sign in"}
         </Link>
         {login && <Link href="/forgot-password">Forgot password?</Link>}
-        {cloud && (sign || login) && (
-          <button disabled={busy || !email} onClick={() => submit("resend")}>
-            Resend verification
-          </button>
-        )}
       </div>
-      <Link href="/#organise">Organise a request locally ↗</Link>
+      <Link href="/demo">Explore live demo ↗</Link>
     </main>
   );
 }
 type Proposal = {
-  kind: string;
-  rich?: import("@/lib/content").Content;
-  draftOnly: boolean;
   assets: boolean;
   name: string;
   client: string;
@@ -210,13 +161,8 @@ export function Portal({ token }: { token: string }) {
           </h3>
           <p>Included · {a.features.join(", ")}</p>
           <p>Excluded · {a.excluded.join(", ") || "None"}</p>
-          <Preview text={a.doc} rich={a.rich} />
-          <Exports
-            text={a.doc}
-            label={a.state}
-            token={token}
-            name={a.name + "-" + a.kind + "-v" + a.version}
-          />
+          <article className="sheet">{a.doc}</article>
+          <Exports text={a.doc} label={a.state} />
           {a.questions.map((k) => (
             <p key={k}>{prompts[k]}</p>
           ))}
@@ -274,13 +220,9 @@ export function Portal({ token }: { token: string }) {
                 certified digital signature.
               </small>
               <div className="row">
-                {a.draftOnly ? (
-                  <p>Draft review · feedback only</p>
-                ) : (
-                  <Button disabled={busy} value="Approved">
-                    Approve scope
-                  </Button>
-                )}
+                <Button disabled={busy} value="Approved">
+                  Approve scope
+                </Button>
                 <Button secondary disabled={busy} value="Changes requested">
                   Request changes
                 </Button>

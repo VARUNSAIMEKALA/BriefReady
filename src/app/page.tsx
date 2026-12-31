@@ -1,232 +1,272 @@
 "use client";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Check,
-  MessageSquareText,
-  Sparkles,
-  CircleHelp,
-} from "lucide-react";
+import Image from "next/image";
+import { ArrowUpRight, Menu, X, ArrowDown, Check, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
-import {
-  create,
-  init,
-  Project,
-  generate,
-  review,
-  clarify,
-  included,
-  deliverable,
-  current,
-} from "@/lib/engine";
-import { download } from "@/lib/client";
-function Organizer() {
-  const [request, write] = useState(""),
-    [project, set] = useState<Project>(),
-    [doc, edit] = useState("");
-  function organize() {
-    const p = create(init(), "My request", "Review", request.trim());
-    for (const r of p.req)
-      if (r.status !== "Ambiguous") review(p, r, "Accepted");
-    set(p);
-    edit(generate(p, p.currency));
-  }
-  return (
-    <section className="chapter" id="organise">
-      <div className="eyebrow">
-        <b />
-        Private organiser
-      </div>
-      <h2>
-        Start with <em>one message.</em>
-      </h2>
-      <div className="stack">
-        <label>
-          Paste a client request
-          <textarea
-            rows={5}
-            maxLength={30000}
-            value={request}
-            onChange={(e) => write(e.target.value)}
-          />
-        </label>
-        <small>
-          Limited local rules · Text stays in this tab. Check each
-          interpretation. Download your edits before leaving.
-        </small>
-        <Button
-          disabled={!request.trim()}
-          onClick={() => {
-            if (!project || confirm("Replace the working brief and checklist?"))
-              organize();
-          }}
-        >
-          Organise request
-        </Button>
-        {project && (
-          <div className="duo" key={project.id}>
-            <div className="stack">
-              <h3>Deliverables checklist</h3>
-              {included(project)
-                .filter(deliverable)
-                .map((r) => (
-                  <label key={r.id}>
-                    <input type="checkbox" /> {r.title}
-                  </label>
-                ))}
-              <h3>Source evidence</h3>
-              {current(project).map((r) => (
-                <div key={r.id}>
-                  <strong>
-                    {r.status} · {r.title}
-                  </strong>
-                  <blockquote>{r.quote}</blockquote>
-                </div>
-              ))}
-              <h3>Missing details &amp; questions</h3>
-              {[
-                ...new Set([
-                  ...clarify(project),
-                  ...project.req.flatMap((r) =>
-                    r.question ? [r.question] : [],
-                  ),
-                ]),
-              ].map((q) => (
-                <p key={q}>{q}</p>
-              ))}
-            </div>
-            <div className="stack">
-              <label>
-                Editable project brief
-                <textarea
-                  rows={22}
-                  value={doc}
-                  onChange={(e) => edit(e.target.value)}
-                />
-              </label>
-              <Button
-                disabled={!doc.trim()}
-                onClick={() => download(new Blob([doc]), "Project-Brief-v1.md")}
-              >
-                Download brief
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
+import { examples, extract, estimate, defaults, money } from "@/lib/engine";
 export default function Landing() {
-  const [ordering, pick] = useState(true);
-  const [organise, showOrganiser] = useState(false);
+  const [open, toggle] = useState(false),
+    [split, compare] = useState(52),
+    [input, write] = useState(examples[0][2]),
+    [sample, analyse] = useState(""),
+    [hours, adjust] = useState(0);
   useEffect(() => {
-    function reveal() {
-      if (location.hash === "#organise") {
-        showOrganiser(true);
-        requestAnimationFrame(() =>
-          document.getElementById("organise")?.scrollIntoView(),
-        );
-      }
-    }
-    reveal();
-    window.addEventListener("hashchange", reveal);
-    return () => window.removeEventListener("hashchange", reveal);
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) return;
+    let clean = () => {},
+      active = true;
+    Promise.all([import("gsap"), import("gsap/ScrollTrigger")]).then(
+      ([{ gsap }, { ScrollTrigger }]) => {
+        if (!active) return;
+        gsap.registerPlugin(ScrollTrigger);
+        const ctx = gsap.context(() => {
+          gsap.fromTo(
+            ".art img",
+            { yPercent: 0 },
+            {
+              yPercent: -6,
+              scale: 1.04,
+              scrollTrigger: {
+                trigger: ".hero",
+                start: "top top",
+                end: "bottom top",
+                scrub: true,
+              },
+            },
+          );
+          gsap.from(".insight", {
+            opacity: 0,
+            y: 30,
+            stagger: 0.2,
+            scrollTrigger: { trigger: ".story", start: "top 70%" },
+          });
+        });
+        clean = () => ctx.revert();
+      },
+    );
+    return () => {
+      active = false;
+      clean();
+    };
   }, []);
   return (
     <main className="public">
       <header>
         <Brand />
-        <nav aria-label="Main">
+        <button
+          className="mobile"
+          onClick={() => toggle(!open)}
+          aria-label="Toggle navigation"
+        >
+          {open ? <X /> : <Menu />}
+        </button>
+        <nav className={open ? "open" : ""} onClick={() => toggle(false)}>
+          <a href="#product">Product</a>
           <a href="#how">How it works</a>
+          <a href="#integrations">Integrations</a>
           <Link href="/login">Sign in</Link>
+          <Button asChild>
+            <Link href="/signup">
+              Get started <ArrowUpRight size={17} />
+            </Link>
+          </Button>
         </nav>
       </header>
-      <section id="product" className="intro">
+      <section
+        className="hero"
+        onPointerMove={(e) => {
+          e.currentTarget.style.setProperty(
+            "--shift",
+            (e.clientX / window.innerWidth - 0.5) * 12 + "px",
+          );
+        }}
+      >
+        <div className="art">
+          <Image
+            src="/folder.webp"
+            alt="Gold embossed BriefReady folio and project brief on sunlit travertine"
+            fill
+            priority
+            unoptimized
+          />
+        </div>
         <div className="copy">
           <div className="eyebrow">
-            <b />
-            Project briefs &amp; approvals
+            <b /> AI-powered project briefs
           </div>
           <h1>
-            From chat to
+            Clarity in
             <br />
-            <em>clear scope.</em>
+            <em>every detail.</em>
           </h1>
           <p>
-            Catch changes in client requests, see what they cost and turn the
-            agreed scope into a project brief.
+            Turn client conversations into a project brief you can both approve.
           </p>
           <Button asChild>
             <Link href="/demo">
-              Try Demo <ArrowUpRight size={18} />
+              Explore live demo <ArrowUpRight size={20} />
             </Link>
           </Button>
-          <small className="localLink">
-            Explore a sample project without signing up.
-          </small>
         </div>
-        <div className="illustration">
-          <div className="incoming stack">
-            <div className="row spread">
-              <span className="row">
-                <MessageSquareText size={17} /> Juniper Café
-              </span>
-              <small>Sample request</small>
-            </div>
-            <p>
-              “I need a <mark>three-page website</mark> for my café. Can we add{" "}
-              <mark>online ordering</mark> after all?”
-            </p>
-          </div>
-          <div className="wire">
-            <Sparkles size={15} /> Scope review
-          </div>
-          <div className="output stack">
-            <div className="row spread">
-              <h2>Project brief</h2>
-              <small>Draft</small>
-            </div>
-            <button aria-pressed={!ordering} onClick={() => pick(false)}>
-              <Check size={17} /> Café website <span>Confirmed</span>
-            </button>
-            <button aria-pressed={ordering} onClick={() => pick(true)}>
-              <CircleHelp size={17} /> Online ordering <span>Unclear</span>
-            </button>
-            <div aria-live="polite" className="evidenceLine">
-              {ordering
-                ? "Should ordering be ready at launch or wait for a later phase?"
-                : "Three pages · Home, Menu and Contact"}
-            </div>
-          </div>
+        <div className="steps">
+          {["Conversation", "Clarification", "Approval"].map((s, i) => (
+            <a key={s} href={["#product", "#how", "#approval"][i]}>
+              <span>0{i + 1}</span> {s}
+            </a>
+          ))}
+          <a aria-label="Scroll to product" href="#product">
+            <ArrowDown size={18} />
+          </a>
         </div>
       </section>
-      <section id="how" className="night walkthrough">
-        <h2>How it works</h2>
-        <div>
-          <h3>Review the request</h3>
-          <p>Check each requirement against the client’s words.</p>
+      <section className="chapter story" id="product">
+        <div className="eyebrow">01 &nbsp; / &nbsp; Conversation</div>
+        <h2>
+          From conversation to <em>clarity.</em>
+        </h2>
+        <div className="duo">
+          <blockquote>
+            “I need a <mark>three-page website</mark> for my café by Friday. No
+            online ordering.”<small>Mira · Juniper Café</small>
+          </blockquote>
+          <div className="paper">
+            <h3>Project brief</h3>
+            {[
+              "Three-page website",
+              "Excluded · Online ordering",
+              "Which Friday should we launch?",
+            ].map((t) => (
+              <p key={t} className="insight">
+                {t}
+              </p>
+            ))}
+          </div>
         </div>
-        <div>
-          <h3>Resolve changes</h3>
-          <p>Compare costs and timelines before adding a feature.</p>
-        </div>
-        <div>
-          <h3>Share the brief</h3>
-          <p>
-            Give the client a draft with the scope, price and open questions.
-          </p>
+        <div className="compare">
+          <div>Before &nbsp; / &nbsp; “Modern. Maybe Friday?”</div>
+          <div style={{ clipPath: "inset(0 0 0 " + split + "%)" }}>
+            After &nbsp; / &nbsp; Launch on 18 June 2027
+          </div>
+          <input
+            aria-label="Compare before and after"
+            type="range"
+            value={split}
+            onChange={(e) => compare(+e.target.value)}
+          />
         </div>
       </section>
-      {organise && <Organizer />}
+      <section id="how" className="chapter night">
+        <div className="eyebrow">02 &nbsp; / &nbsp; Clarification</div>
+        <h2>
+          Try <em>BriefReady.</em>
+        </h2>
+        <div className="row">
+          {examples.map(([n, , msg]) => (
+            <button
+              key={n}
+              onClick={() => {
+                write(msg);
+                analyse("");
+              }}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <textarea
+          aria-label="Sample requirement"
+          value={input}
+          onChange={(e) => write(e.target.value)}
+          maxLength={2000}
+        />
+        <Button disabled={!input.trim()} onClick={() => analyse(input)}>
+          Analyse locally <ArrowUpRight />
+        </Button>
+        {sample && (
+          <div className="stack" aria-live="polite">
+            {extract(sample).map((r, i) => (
+              <p key={i}>
+                {r.status} · {r.title}
+              </p>
+            ))}
+            <Link href="/demo">Review a full example ↗</Link>
+          </div>
+        )}
+      </section>
+      <section className="chapter" id="approval">
+        <div className="eyebrow">03 &nbsp; / &nbsp; Approval</div>
+        <h2>
+          “Can we add <em>online ordering?</em>”
+        </h2>
+        <div className="duo">
+          <label>
+            Additional development hours · {hours}
+            <input
+              type="range"
+              min="0"
+              max="80"
+              value={hours}
+              onChange={(e) => adjust(+e.target.value)}
+            />
+            Includes 24 base hours, ₹1,000/h and 10% buffer
+          </label>
+          <div>
+            <h3>
+              {money(estimate(24 + hours, defaults).total)} ·{" "}
+              {estimate(24 + hours, defaults).days} working days
+            </h3>
+            {hours
+              ? "Plan for checkout and order management."
+              : "Original website scope."}
+          </div>
+        </div>
+        <h3 id="integrations">Your conversations, connected</h3>
+        <div className="row">
+          {["Gmail", "WhatsApp", "GitHub", "Calendar"].map((n, i) => (
+            <div key={n}>
+              {n}
+              <small>{i < 2 ? "Demo · Live setup required" : "Planned"}</small>
+            </div>
+          ))}
+        </div>
+        <h2>
+          Questions, <em>answered.</em>
+        </h2>
+        {[
+          [
+            "Who approves the scope?",
+            "You review the evidence before sharing. Your client approves a specific version.",
+          ],
+          [
+            "Is my inbox private?",
+            "The demo uses samples. No mailbox access is needed. Use fictional data for testing.",
+          ],
+          [
+            "Can I change an approved brief?",
+            "New requests become revisions. Earlier approvals remain in project history.",
+          ],
+        ].map(([q, a]) => (
+          <details key={q}>
+            <summary>
+              {q}
+              <Plus />
+            </summary>
+            {a}
+          </details>
+        ))}
+        <Button asChild>
+          <Link href="/demo">
+            Explore live demo <Check />
+          </Link>
+        </Button>
+      </section>
       <footer className="row">
-        <a href="#organise" onClick={() => showOrganiser(true)}>
-          Organise your own request
-        </a>
+        <Brand />
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
+        <Link href="/login">Sign in</Link>
       </footer>
     </main>
   );

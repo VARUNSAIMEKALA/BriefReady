@@ -36,8 +36,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
-import { api, Action, Context, Data, path } from "@/lib/client";
-import { shortcutHint } from "@/lib/engine";
+import { api, auth, Action, Context, Data, path } from "@/lib/client";
 import {
   Overview,
   Directory,
@@ -90,7 +89,7 @@ export default function Workspace({ parts }: { parts: string[] }) {
 }
 function Shell({ parts }: { parts: string[] }) {
   const [raw, id, sub] = parts,
-    route = raw;
+    route = raw === "demo" ? "dashboard" : raw;
   const query = useQueryClient(),
     router = useRouter();
   const {
@@ -100,50 +99,16 @@ function Shell({ parts }: { parts: string[] }) {
   } = useQuery({
     queryKey: ["workspace"],
     queryFn: async () => {
-      const cached = query.getQueryData<Data>(["workspace"]);
-      if (!cached) return api<Data>({ op: "read" });
-      const result = await api<Data | { unchanged: true }>({
-        op: "read",
-        id: cached.workspaceId,
-        rev: cached.rev,
-        fields: { role: cached.role },
-      });
-      return "unchanged" in result ? cached : result;
+      if (raw === "demo") sessionStorage.setItem("mode", "demo");
+      return api<Data>({ op: raw === "demo" ? "demo" : "read" });
     },
     retry: false,
     refetchInterval: 15000,
   });
   const [busy, wait] = useState(false),
     [term, search] = useState(""),
-    [localDark, setLocalDark] = useState<string | null>(() => {
-      try {
-        return typeof window !== "undefined"
-          ? localStorage.getItem("br-pref-dark")
-          : null;
-      } catch {
-        return null;
-      }
-    }),
-    [localCollapsed, setLocalCollapsed] = useState<string | null>(() => {
-      try {
-        return typeof window !== "undefined"
-          ? localStorage.getItem("br-pref-collapsed")
-          : null;
-      } catch {
-        return null;
-      }
-    }),
     { drawer, focus } = useLayout();
   const palette = useRef<HTMLDialogElement>(null);
-  const dark =
-    localDark !== null ? localDark === "yes" : w?.profile.dark === "yes";
-  const collapsed =
-    localCollapsed !== null
-      ? localCollapsed === "yes"
-      : w?.profile.collapsed === "yes";
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
@@ -157,24 +122,21 @@ function Shell({ parts }: { parts: string[] }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
   useEffect(() => {
-    const sync = (e: StorageEvent) => {
-      if (e.key === "br-account") location.reload();
-    };
-    const restore = (e: PageTransitionEvent) => {
-      if (e.persisted) location.reload();
-    };
-    window.addEventListener("storage", sync);
-    window.addEventListener("pageshow", restore);
+    if (!w || w.demo || !auth) return;
+    const db = auth,
+      channel = db
+        .channel("workspace")
+        .on(
+          "postgres_changes",
+          { schema: "public", table: "workspaces", event: "UPDATE" },
+          () => refetch(),
+        )
+        .subscribe();
     return () => {
-      window.removeEventListener("storage", sync);
-      window.removeEventListener("pageshow", restore);
+      db.removeChannel(channel);
     };
-  }, []);
-  useEffect(() => {
-    if (w && !w.profile.onboarded && route !== "onboarding")
-      router.replace("/onboarding");
-  }, [w, route, router]);
-  if (!w || error?.name === "AccessDenied")
+  }, [w?.demo, refetch, w?.rev, w]);
+  if (!w)
     return (
       <main className="center paper stack">
         <Brand />
@@ -182,15 +144,8 @@ function Shell({ parts }: { parts: string[] }) {
           <>
             {error.message}
             <Link href="/login">Sign in</Link>
+            <Link href="/demo">Explore demo</Link>
             <button onClick={() => refetch()}>Retry</button>
-            <button
-              onClick={() => {
-                sessionStorage.removeItem("team");
-                location.reload();
-              }}
-            >
-              Return to personal workspace
-            </button>
           </>
         ) : (
           <p role="status">Opening workspace…</p>
@@ -207,8 +162,8 @@ function Shell({ parts }: { parts: string[] }) {
     try {
       const data = await api<Data>({ pid: p?.id, rev: w.rev, ...input });
       if (!data) {
-        localStorage.setItem("br-account", crypto.randomUUID());
-        location.replace("/login");
+        await auth?.auth.signOut();
+        router.replace("/");
         return;
       }
       query.setQueryData(["workspace"], data);
@@ -221,18 +176,13 @@ function Shell({ parts }: { parts: string[] }) {
       wait(false);
     }
   };
-  const pref = (key: "dark" | "collapsed") => {
-    const next = (key === "dark" ? dark : collapsed) ? "no" : "yes";
-    try {
-      localStorage.setItem("br-pref-" + key, next);
-    } catch {
-      // Ignore storage restrictions.
-    }
-    if (key === "dark") setLocalDark(next);
-    else setLocalCollapsed(next);
-    if (w.role === "owner")
-      return act({ op: "profile", fields: { [key]: next } });
-  };
+  const pref = (key: string) =>
+    act({
+      op: "profile",
+      fields: { [key]: w.profile[key] === "yes" ? "no" : "yes" },
+    });
+  const dark = w.profile.dark === "yes",
+    collapsed = w.profile.collapsed === "yes";
   const tab = route === "projects" ? sub || "requirements" : route;
   const label = links.find((l) => l[1] === route)?.[0] || route;
   const all = [
@@ -250,12 +200,7 @@ function Shell({ parts }: { parts: string[] }) {
     );
   function content() {
     if (route === "onboarding" || route === "settings")
-      return (
-        <Profile
-          onboarding={route === "onboarding"}
-          section={route === "settings" ? id : undefined}
-        />
-      );
+      return <Profile onboarding={route === "onboarding"} />;
     if (route === "projects" && id === "new") return <NewProject />;
     if (route === "dashboard" || route === "analytics")
       return <Overview analytics={route === "analytics"} />;
@@ -336,7 +281,8 @@ function Shell({ parts }: { parts: string[] }) {
             <span>
               {w.profile.name || "My profile"}
               <small>
-                {w.role || "Personal workspace"} · {w.projects.length} projects
+                {w.demo ? "Demo mode" : "Personal workspace"} ·{" "}
+                {w.projects.length} projects
               </small>
             </span>
           </Link>
@@ -358,20 +304,14 @@ function Shell({ parts }: { parts: string[] }) {
               <Menu />
             </button>
             <span className="desktop">{label}</span>
+            {w.demo && <span className="badge">Demo mode</span>}
             <button
               className="row search"
               aria-label="Search"
               onClick={() => palette.current?.showModal()}
             >
               <Search />
-              <span className="desktop">
-                Search &nbsp;{" "}
-                {shortcutHint(
-                  typeof navigator !== "undefined"
-                    ? navigator.platform || navigator.userAgent
-                    : "",
-                )}
-              </span>
+              <span className="desktop">Search &nbsp; ⌘ K</span>
             </button>
             <Link aria-label="Notifications" href="/notifications">
               <Bell />
@@ -395,14 +335,13 @@ function Shell({ parts }: { parts: string[] }) {
             <button
               aria-label="Sign out"
               onClick={async () => {
-                try {
-                  await api({}, "logout");
-                  sessionStorage.removeItem("team");
-                  localStorage.setItem("br-account", crypto.randomUUID());
-                  location.replace("/login");
-                } catch {
-                  toast.error("Sign out failed. Retry.");
-                }
+                if (w.demo) {
+                  await fetch("/api/logout", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                  });
+                } else await auth?.auth.signOut();
+                router.replace("/");
               }}
             >
               <LogOut />

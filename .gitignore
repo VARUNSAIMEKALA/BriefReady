@@ -9,4 +9,3 @@ test-results
 public/pdf.worker.min.mjs
 .venv/
 __pycache__/
-public/ocr

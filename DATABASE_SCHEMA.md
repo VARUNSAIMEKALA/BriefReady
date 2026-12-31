@@ -1,28 +1,17 @@
-# Persistence and migration
+# Persistence model
 
-Apply the SQL files in `supabase/migrations` once, in numerical order. Use a staging copy and take a verified database and Storage backup before changing an existing installation. Pause writers across the cutover.
+The current design uses one aggregate per owner. The TypeScript contract is Workspace in src/lib/engine.ts. Supabase SQL is under supabase/migrations. It has not been applied to a live project.
 
-| Store | Data and constraints |
-|---|---|
-| auth.users | Supabase identity. Owner UUID also identifies the personal workspace. |
-| workspaces | Owner primary key, revision, timestamps, migrated flag and JSON profile including pricing preferences, automation settings and daily usage. |
-| workspace_members | Workspace and user composite key. The application manages viewer, member and admin access. |
-| clients | Workspace and client UUID, display order, contact details and archive status. |
-| projects | Workspace and project UUID, composite client reference, order and project attributes including pricing, currency, dependencies, active draft and recent assistant history. |
-| project_records | Composite workspace, project, kind and ordinal. Typed records for messages, requirements, history, links, tasks, scenarios, documents and previously asked questions. Message evidence references immutable message IDs. Requirement fields hold decisions, classification, risks, dependency suggestions and effort. Links hold frozen scope, pricing, text, expiry and the review decision. |
-| activity | Ordered workspace events including notifications and read state. |
-| integrations | Workspace and provider primary key, encrypted Gmail refresh grant. |
-| whatsapp_routes | Unique phone ID and sender mapping to one workspace and project. Managed by a trusted administrator. |
-| processing_jobs | Unique workspace, provider and external event ID. Attempts, lease time, next availability, status, payload and sanitised failure. |
-| br_legacy | Private pre-migration rollback copy tied to workspace deletion. |
-| Storage | Private briefready bucket. Asset names start with owner and project IDs. |
+| Relation | Responsibility |
+| --- | --- |
+| workspaces | Owner UUID referencing auth.users, revision, JSONB aggregate, timestamps and search index |
+| workspace_members | Reserved membership and role assignments. Current API only supports the owner |
+| integrations | Provider grants encrypted on the server, keyed by owner and provider |
+| processing_jobs | WhatsApp payload, unique external ID per provider and workspace, retry count and state |
+| storage.objects | Private briefready bucket. Object prefix is the owner UUID |
 
-Migration 001 establishes workspace ownership, membership, grants table, job queue and private bucket. Migration 002 adds owner-scoped asset access and search. Migration 003 saves legacy payloads and installs relational records, keys, full-text search, provider uniqueness, row security and service-only transaction functions.
+The aggregate contains profile, activity and projects. Each project embeds client, messages, evidence-bearing requirements, pricing, alternative scenarios, document, immutable copies of versioned drafts, approval snapshots, and tasks referencing requirement UUIDs. Each project has one thread view. Clients are project labels. History is a sequence of complete draft snapshots, not a diff. Message and task activity also appears in the workspace event stream.
 
-`br_read(owner_id)` reads legacy data until the first successful `br_save(owner_id, expected, payload)`. The adapter supplies missing client references, defaults and currency. Save checks the revision, upserts changed records and prunes obsolete record tails atomically. A stale writer gets HTTP 409. The server sends changed PostgreSQL rows only after migration. Null slots preserve ordinals and omitted collections are untouched. Authenticated refreshes with matching workspace, role and revision return a small unchanged response. Initial reads and changed workspace responses still assemble a full authorised snapshot. Large histories and duplicated versions remain a scaling cost. Archive instead of deleting individual project rows.
+The server checks revision and updates one row atomically. The demo uses a cookie-derived file name under .briefready, writes to a temporary file and renames it. This suits single-process development. Six sample projects are seeded per cookie by init(true). RLS allows owner reads of the Supabase workspace and storage objects. Application writes use server-only credentials. Search SQL uses caller privileges. The current UI uses in-memory search.
 
-Compare project, client, message, link and task counts before and after first save. Test a stale revision and a second identity. Keep the backup until verified. For rollback, stop writers, preserve changes made after cutover, restore the pre-upgrade database with its matching application, then reconcile new changes privately. No automatic deletion by client or project name occurs.
-
-Local accounts use Node SQLite tables for accounts, hashed sessions and revision-checked workspace JSON. They do not migrate automatically to Supabase. Never expose the SQLite folder through a web server.
-
-Migration 004 adds the service-only br_notify_due function and a partial index. It locks workspaces, skips contended rows and updates the reminder marker, internal activity and revision atomically. The optional projects.body.gmail entry binds saved client email and thread IDs to a digest of the encrypted grant. Only the integrations table stores the encrypted grant.
+The requested 37-entity normalized schema, generated Supabase types and shared membership authorization are outstanding. Large histories increase payload and storage costs. Split immutable versions, normalized messages, links, project members and tasks into paginated tables before scaling. Preserve the optimistic revision and cross-tenant tests during that migration.

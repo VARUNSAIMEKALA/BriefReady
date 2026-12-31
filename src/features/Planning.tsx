@@ -1,5 +1,3 @@
-import { assumptions, schedule, finish } from "@/lib/schedule";
-import { pricing as schema } from "@/lib/commands";
 import { useState } from "react";
 import { useWork, path, date } from "@/lib/client";
 import {
@@ -7,7 +5,6 @@ import {
   estimate,
   current,
   included,
-  deliverable,
   dependencies,
   money,
   readiness,
@@ -17,12 +14,11 @@ import {
 } from "@/lib/engine";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { toast } from "sonner";
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { ReactFlow, Controls, Background, Position } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 function Graph() {
-  const { p, act } = useWork(),
+  const { p } = useWork(),
     [term, set] = useState(""),
     [selected, pick] = useState("");
   const items = current(p).filter(
@@ -91,19 +87,6 @@ function Graph() {
           {r.title} · “{r.quote}”
         </blockquote>
       )}
-      {r && related.length > 0 && (
-        <div className="actions">
-          Prerequisites · {p.reviewedDeps?.[r.id] || "Pending"}
-          {["Confirmed", "Rejected"].map((text) => (
-            <button
-              key={text}
-              onClick={() => act({ op: "dependency", id: r.id, text })}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
       {items.map((r) => (
         <button
           className={active === r ? "item chosen" : "item"}
@@ -119,10 +102,9 @@ function Graph() {
 }
 function History() {
   const { p, w, act } = useWork(),
-    [index, set] = useState(Math.max(0, p.history.length - 1));
-  const a = p.history[index] || p.history.at(-1),
+    [index, set] = useState(p.history.length - 1);
+  const a = p.history[index],
     prev = p.history[index - 1];
-  if (!a) return <p>No history recorded yet.</p>;
   return (
     <div className="card stack">
       <h2>Project replay · v{a.version}</h2>
@@ -135,11 +117,11 @@ function History() {
         onChange={(e) => set(+e.target.value)}
       />
       <p>
-        {date(a.at, w.profile.timezone)} · {a.label}
+        {date(a.at)} · {a.label}
       </p>
       <h3>
-        {prev && money(cost(prev).total, p.currency) + " → "}
-        {money(cost(a).total, p.currency)}
+        {prev && money(cost(prev).total, w.profile.currency) + " → "}
+        {money(cost(a).total, w.profile.currency)}
       </h3>
       {a.req.map((r) => (
         <details key={r.id}>
@@ -158,7 +140,7 @@ function History() {
         .filter((e) => e.pid === p.id)
         .map((e, i) => (
           <small key={i}>
-            {date(e.at, w.profile.timezone)} · {e.label}
+            {date(e.at)} · {e.label}
           </small>
         ))}
     </div>
@@ -167,46 +149,25 @@ function History() {
 function PricingView({ simulation }: { simulation: boolean }) {
   const { p, w, act } = useWork(),
     [pricing, set] = useState(p.pricing),
-    [scenarioName, nameScenario] = useState(""),
-    [selected, toggle] = useState(
-      included(p)
-        .filter(deliverable)
-        .map((r) => r.id),
-    ),
-    [settings, update] = useState(() => ({
-      ...assumptions(p, w.profile.timezone),
-      weekdays: w.profile.weekdays || "12345",
-    }));
-  const valid =
-    schema.safeParse(pricing).success &&
-    (!simulation || schedule.safeParse(settings).success);
-  const rows = current(p).filter(
-      (r) => deliverable(r) && r.status !== "Excluded",
-    ),
+    [selected, toggle] = useState(included(p).map((r) => r.id)),
+    [budget, change] = useState(50000),
+    [target, limit] = useState(30);
+  const rows = current(p).filter((r) => r.status !== "Excluded"),
     hours = rows
       .filter((r) => selected.includes(r.id))
       .reduce((s, r) => s + r.hours, 0);
   const c = estimate(hours, pricing),
-    fmt = (n: number) => money(n, p.currency);
-  const end = finish(settings, c.days);
-  const seenNames = new Map<string, number>();
-  const uniqueLabel = (raw: string) => {
-    const count = (seenNames.get(raw) || 0) + 1;
-    seenNames.set(raw, count);
-    return count > 1 ? raw + " (" + count + ")" : raw;
-  };
+    fmt = (n: number) => money(n, w.profile.currency);
   const series = [
-    { name: uniqueLabel("Current"), ...cost(p) },
-    { name: uniqueLabel("What if"), ...c },
+    { name: "Current", ...cost(p) },
+    { name: "What if", ...c },
     ...p.scenarios.map((s) => ({
-      name: uniqueLabel(s.name),
+      name: s.name,
       ...estimate(s.hours, s.pricing),
     })),
   ];
   const labels = {
     rate: "Hourly rate",
-    serial: "Sequential work %",
-    availability: "Availability %",
     day: "Hours per day",
     team: "People",
     buffer: "Risk buffer %",
@@ -217,11 +178,7 @@ function PricingView({ simulation }: { simulation: boolean }) {
     <>
       <div className="row spread">
         <h2>{simulation ? "What if?" : "Estimate"}</h2>
-        {!simulation ? (
-          <Link href={"/simulator/" + p.id}>Open simulator ↗</Link>
-        ) : (
-          <Link href={path(p, "estimation")}>Edit estimate ↗</Link>
-        )}
+        <Link href={"/simulator/" + p.id}>Open simulator ↗</Link>
       </div>
       <div className="columns">
         <div className="card stack">
@@ -248,14 +205,11 @@ function PricingView({ simulation }: { simulation: boolean }) {
               ) : (
                 <input
                   aria-label={r.title + " hours"}
-                  max={100000}
-                  required
                   className="number"
                   type="number"
                   min={0}
                   defaultValue={r.hours}
                   onBlur={(e) => {
-                    if (!e.target.reportValidity()) return;
                     if (+e.target.value !== r.hours)
                       act({
                         op: "review",
@@ -275,12 +229,16 @@ function PricingView({ simulation }: { simulation: boolean }) {
                 {labels[k]}
                 <input
                   type="number"
-                  min={
-                    ["rate", "team", "day", "availability"].includes(k) ? 1 : 0
-                  }
-                  value={Number.isNaN(pricing[k]) ? "" : pricing[k]}
+                  min={["team", "day"].includes(k) ? 1 : 0}
+                  value={pricing[k]}
                   onChange={(e) =>
-                    set({ ...pricing, [k]: e.target.valueAsNumber })
+                    set({
+                      ...pricing,
+                      [k]: Math.max(
+                        ["team", "day"].includes(k) ? 1 : 0,
+                        Math.floor(+e.target.value),
+                      ),
+                    })
                   }
                 />
               </label>
@@ -289,137 +247,34 @@ function PricingView({ simulation }: { simulation: boolean }) {
           {simulation && (
             <>
               <label>
-                Client budget · {p.currency}
+                Budget
                 <input
                   type="number"
-                  min={0}
-                  placeholder="Unresolved"
-                  value={settings.budget}
-                  onChange={(e) =>
-                    update({ ...settings, budget: e.target.value })
-                  }
+                  value={budget}
+                  onChange={(e) => change(+e.target.value)}
                 />
               </label>
               <label>
-                Start
+                Target · {target} working days
                 <input
-                  type="date"
-                  value={settings.start}
-                  onChange={(e) =>
-                    update({ ...settings, start: e.target.value })
-                  }
+                  type="range"
+                  min={1}
+                  max={180}
+                  value={target}
+                  onChange={(e) => limit(+e.target.value)}
                 />
               </label>
-              <label>
-                Target date · {settings.target || "Unresolved"}
-                <input
-                  type="date"
-                  value={settings.target}
-                  onChange={(e) =>
-                    update({ ...settings, target: e.target.value })
-                  }
-                />
-              </label>
-              <div className="row">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
-                  (day, i) => (
-                    <label key={day}>
-                      <input
-                        type="checkbox"
-                        checked={settings.weekdays.includes(String(i))}
-                        onChange={(e) =>
-                          update({
-                            ...settings,
-                            weekdays: e.target.checked
-                              ? settings.weekdays + i
-                              : settings.weekdays.replace(String(i), ""),
-                          })
-                        }
-                      />
-                      {day}
-                    </label>
-                  ),
-                )}
-              </div>
-              <label>
-                Holidays · YYYY-MM-DD, comma separated
-                <input
-                  value={settings.holidays}
-                  onChange={(e) =>
-                    update({ ...settings, holidays: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Scenario name
-                <input
-                  maxLength={120}
-                  placeholder={"Scenario " + (p.scenarios.length + 1)}
-                  value={scenarioName}
-                  onChange={(e) => nameScenario(e.target.value)}
-                />
-              </label>
-              {p.scenarios.map((s, i) => (
-                <div className="row spread" key={i}>
-                  {s.settings && (
-                    <button
-                      onClick={() => {
-                        const activeIds = new Set(rows.map((r) => r.id));
-                        const savedIds = s.selected || [];
-                        const kept = savedIds.filter((id) => activeIds.has(id));
-                        const pruned = savedIds.length - kept.length;
-                        toggle(kept);
-                        set(s.pricing);
-                        update(schedule.parse(s.settings));
-                        nameScenario(s.name);
-                        if (pruned > 0)
-                          toast.info(
-                            pruned +
-                              " previously selected module(s) are no longer active and were removed from selection.",
-                          );
-                      }}
-                    >
-                      Load {s.name} · {s.hours} h saved · recalculates using
-                      current modules
-                    </button>
-                  )}
-                  <button
-                    aria-label={"Delete " + s.name}
-                    onClick={() => {
-                      if (confirm("Delete " + s.name + "?"))
-                        act({ op: "deleteScenario", hours: i });
-                    }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              ))}
             </>
           )}
-          {!valid && (
-            <p role="alert">
-              Check numeric ranges, holidays and working days.{" "}
-              {schema
-                .safeParse(pricing)
-                .error?.issues.map((x) => x.path.join(" ") + " " + x.message)
-                .join(", ")}
-            </p>
-          )}
           <Button
-            disabled={!valid}
-            onClick={async () => {
-              const saved = await act({
+            onClick={() =>
+              act({
                 op: simulation ? "scenario" : "price",
                 pricing,
-                selected: selected.filter((id) =>
-                  rows.some((r) => r.id === id),
-                ),
-                fields: settings,
-                name:
-                  scenarioName.trim() || "Scenario " + (p.scenarios.length + 1),
-              });
-              if (saved && simulation) nameScenario("");
-            }}
+                hours,
+                name: "Scenario " + (p.scenarios.length + 1),
+              })
+            }
           >
             {simulation ? "Save scenario" : "Save estimate"}
           </Button>
@@ -427,15 +282,6 @@ function PricingView({ simulation }: { simulation: boolean }) {
         <div className="stack">
           <div className="brief stack">
             <small>Indicative estimate</small>
-            {rows.some(
-              (r) =>
-                selected.includes(r.id) && !r.hours && r.origin !== "Edited",
-            ) && (
-              <p>
-                Partial estimate · enter hours for unestimated modules before
-                quoting.
-              </p>
-            )}
             <h1>{fmt(c.total)}</h1>
             <p>
               {c.hours} hours · {c.days} working days
@@ -450,24 +296,16 @@ function PricingView({ simulation }: { simulation: boolean }) {
               Optimistic {fmt(c.low)} · Conservative {fmt(c.high)}
             </p>
             <small>
-              {pricing.serial}% sequential work at {pricing.availability}%
-              availability, remainder split across people. Testing follows
-              development. Range from 90% of subtotal to 125% of estimate.
+              35% sequential work, remainder split across people. Testing
+              follows development. Range from 90% of subtotal to 125% of
+              estimate.
             </small>
             {simulation && (
               <>
                 <strong>
-                  {!settings.budget
-                    ? "Budget unresolved"
-                    : c.total > +settings.budget * 100
-                      ? "Over budget"
-                      : "Within budget"}{" "}
-                  · Finish {end || "unavailable"} ·{" "}
-                  {!settings.target || !end
-                    ? "Schedule unresolved"
-                    : end > settings.target
-                      ? "After target"
-                      : "Within target"}
+                  {c.total > budget * 100 || c.days > target
+                    ? "At risk · move optional modules to phase two"
+                    : "Within budget and target"}
                 </strong>
                 <ResponsiveContainer width="100%" height={185}>
                   <BarChart
@@ -509,28 +347,18 @@ export default function Planning({ tab }: { tab: string }) {
         </p>
         {questions(p).map((k) => (
           <div key={k} className="item">
-            {k.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase())}{" "}
-            · {["budget", "deadline"].includes(k) ? "High" : "Medium"}
+            {k} · {["budget", "deadline"].includes(k) ? "High" : "Medium"}
             <small>{prompts[k]}</small>
           </div>
         ))}
         {current(p)
           .filter(
-            (x) =>
-              x.risk || x.review !== "Accepted" || x.title.includes("awaiting"),
+            (x) => x.review !== "Accepted" || x.title.includes("awaiting"),
           )
           .map((r) => (
             <Link key={r.id} href={path(p)}>
               {r.change ? "Scope risk" : "Review"} · {r.title}
               <small>{r.quote}</small>
-              <p>
-                {r.risk ||
-                  "Confirm " +
-                    r.title +
-                    " with " +
-                    p.client +
-                    " before committing to delivery."}
-              </p>
             </Link>
           ))}
         <p>

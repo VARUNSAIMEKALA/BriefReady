@@ -1,27 +1,22 @@
-# BriefReady implementation status
+# Implementation status
 
-The [issue register](MASTER_BUG_TRACKER.md) covers 127 reports. Local regressions account for 92 VERIFIED results. Nine items are FIXED BUT TESTING PENDING and 26 are BLOCKED BY EXTERNAL CONFIGURATION. See [QA results](FINAL_QA_REPORT.md) and [configuration](CONFIGURATION_CHECKLIST.md). Production acceptance remains outstanding.
+This is a locally runnable vertical slice of the specification. The 50 sections of PROJECT_SPECIFICATION.md remain the target. The implementation does not yet meet every production requirement.
 
-The owner must opt into AI. Gmail discovery uses metadata, project-bound threads and explicit message selection. Previous external message bodies and full local document templates are excluded from provider history. WhatsApp ingestion needs a saved client phone and an active route at processing time. Migration 004 and the scheduled worker persist internal clarification notifications. No workflow auto-sends client messages.
+| Phase | Implemented | Outstanding |
+| --- | --- | --- |
+| Foundation | Next App Router, strict TypeScript, npm lockfile, local fonts, shared tokens, SQL migrations, isolated local demo and server commands | Normalized schema, generated DB types, tenant roles and production retention |
+| Experience | Native landing page, original folio, pointer and scroll motion, comparison control, local analysis, simulator preview, responsive workspace, theme, keyboard search, sidebar and focus mode | No reference images were supplied. Folder opening and individual sheet motion, detailed scroll connections, alternate workspace selection, and a full AA audit remain |
+| Core | Six demo projects, profile onboarding, dashboard, project creation, evidence selection, local extraction, proposed changes and review, basic clients and activity | Full client identity management, custom roles, comprehensive decision lifecycle, robust natural-language classification |
+| Communication | Resizable inbox, manual import, copy and record replies, simulated replies, basic question handling, takeover, browser file text extraction, optional signed-in connectors and queue | Gmail manual thread sync only. No mailbox polling, live outbound UI or attachment browser. WhatsApp is limited to one configured test route. Media handling is partial. No automatic external sending or validated multilingual speech |
+| Intelligence | Project keyword retrieval, local patterns, validated AI adapter, source checks, changes, readiness, risk prompts, suggested graph, pricing, saved scenario comparisons, version replay | Free-form contextual AI, semantic search, complete contradiction handling, risk register, work calendars, resource optimization, and detailed scenario restoration |
+| Delivery | Editable Tiptap draft, basic paragraph marks, snapshots, three export formats, review portal, private asset adapter, approvals and task board | One current document per project. Some document types share a template. Plain-text export layout, limited PDF glyph coverage, no logo or AI rewrite. No automatic parsing of portal comments. No sprint hierarchy, manual task ordering or GitHub sync |
+| Operations | Demo clarification rule with per-conversation opt-in and cap, settings, data export, notifications, summary metrics and usage counters | Full rule builder, scheduled follow-ups, language and work-hour enforcement, team and role editor, advanced analytics, global limits and quota alerts |
+| Validation | See TESTING.md for reproducible commands and limitations | External integration tests, worker reliability, security review, performance benchmarks, wider browser and device matrix |
 
-| Area | Implemented | Verification boundary |
-|---|---|---|
-| Landing and onboarding | Labelled workflow illustration, local organiser, authentication routes, protected workspaces, six-step profile | Local accounts and empty states tested. Email delivery and Google identity need staging. |
-| Projects | Independent clients, archive, channel filters, activity, dashboard, analytics and project switcher | Local workflows tested. Permission matrix and large hosted deployments need live verification. |
-| Requirements | Clause rules, mandatory human review, quotes, source references, unresolved questions, risks, dependency review, scope revisions and history | Local regression cases passed. Gemini and Ollama adapters need live evaluation. |
-| Planning | Project currency, per-module effort, saved comparisons, calendars and configurable team capacity | Calculations and saving tested. Verify changes in assumptions before quoting. |
-| Delivery | Fourteen document kinds, model-assisted or template drafts, version library, formatting, feedback-only and final reviews, approved tasks | Chromium workflow and output checks passed. Public links, native script shaping and all template combinations need further review. |
-| Communications | Manual drafts, verified-recipient provider sending, Gmail selection and revocation, Meta routes, queue controls and scheduled reminders | No external messages sent. Only local and isolated handler tests have run. |
-| Persistence | SQL migration and rollback snapshot, verified identities, conditional reads and sparse PostgreSQL changes | Embedded PostgreSQL and local benchmark. Hosted RLS, data migration and queue concurrency need staging. |
+## Release gates
 
-## Metric definitions
+The local demo stores files on the host and uses a persistent browser cookie. This differs from IndexedDB and permits sharing a link between browser sessions on that host. Disable the local demo on ephemeral hosting. Use only synthetic examples during evaluation. Production SaaS access requires Supabase Auth, the migrations and server-side keys. Live credentials for Supabase, Gemini, Google and Meta were unavailable. The official provider documentation hosts returned HTTP 403 in this environment. Verify the adapters against current official documentation and test accounts before enabling them.
 
-Active projects exclude archived projects. The optional activity period filters projects by the latest project event or revision timestamp. Client count includes all unarchived contacts. New enquiries have one incoming message and remain unread. Unread counts projects. Pending approvals must be current, pending and unexpired. The dashboard counts projects with open scope changes. Analytics splits changes by review state and counts channel messages, approved projects and completed tasks. Pipeline sums accepted deliverable estimates and groups them by saved project currency. No exchange rate conversion occurs.
+The most important next tests are multi-account RLS and storage access, provider failure and revocation, reliable queue retries, invalid and mixed-language evidence, and large-history performance. See INTEGRATIONS.md, SECURITY.md and DEPLOYMENT.md.
 
-Prices use minor currency units. Labour includes module and testing hours. Extras and percentage buffer are added once. Capacity divides the parallel portion across team members and adjusts for availability. Testing follows development. Working dates skip excluded weekdays and listed holidays. Unknown effort needs explicit review. Saved scenarios preserve aggregate hours and assumptions. Loading a scenario reapplies selections to the current module catalogue.
-
-## Known boundaries
-
-Initial reads and changed workspace responses include the full authorised snapshot. History still duplicates reviewed data. On large installations, measure memory, query plans and response sizes before increasing limits. Rule-based extraction is intentionally limited. The assistant cannot verify the meaning of every generated claim. The manual sent-message log is a user assertion. Delivery provider status and approved snapshots are separate records.
-
-The public `/demo` route uses the Juniper Café sample in browser memory. It never creates a workspace or writes to an account. New accounts start empty.
+Final local validation passed lint, TypeScript, production build, 62 Vitest cases and four Playwright tests. The final Chromium check also confirmed graph readability and persisted basic rich text. See TESTING.md for the tested scope.

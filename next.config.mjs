@@ -1,5 +1,4 @@
 export default {
-  outputFileTracingIncludes: {"/api/export":["./node_modules/@expo-google-fonts/*/*/*.ttf"]},
   devIndicators: false,
   serverExternalPackages: ["@react-pdf/renderer", "docx"],
   async headers() {

@@ -1,6 +1,38 @@
+export const examples = [
+  [
+    "Juniper Café Website",
+    "Mira",
+    "I need a modern three-page website for my café with Home, Menu and Contact pages by Friday. I will provide the photos. No online ordering.",
+  ],
+  [
+    "Thread · Clothing store",
+    "Riya",
+    "Build a clothing e-commerce app with product catalog, cart and online payments. Budget ₹80,000.",
+  ],
+  [
+    "Placement portal",
+    "Dev",
+    "Our college needs a placement portal with student profiles and job applications.",
+  ],
+  [
+    "Hospital appointments",
+    "Arjun",
+    "We need a hospital appointment platform with doctor search and booking. No payments.",
+  ],
+  [
+    "Studio Interior",
+    "Sara",
+    "Create an interior design portfolio with gallery and enquiry form.",
+  ],
+  [
+    "Olive · Restaurant bookings",
+    "Ali",
+    "We need restaurant table booking with email confirmation. Budget ₹32,000.",
+  ],
+];
+export const reply =
+  "Launch on 18 June 2027. Contact details only, no form. I will send the menu and prices. Can we add online ordering after all?";
 export const defaults = {
-  serial: 35,
-  availability: 100,
   rate: 1000,
   day: 8,
   team: 1,
@@ -20,10 +52,7 @@ export function estimate(hours: number, a: Pricing) {
     base,
     risk,
     total,
-    days: Math.ceil(
-      (hours * (a.serial / 100 + (1 - a.serial / 100) / a.team) + a.testing) /
-        ((a.day * a.availability) / 100),
-    ),
+    days: Math.ceil((hours * (0.35 + 0.65 / a.team) + a.testing) / a.day),
     low: Math.round(base * 0.9),
     high: Math.round(total * 1.25),
   };
@@ -36,13 +65,6 @@ export function money(minor: number, currency = "INR") {
   }).format(minor / 100);
 }
 export type Fact = {
-  question?: string;
-  risk?: string;
-  needs?: string[];
-  effort?: string;
-  decision?: string;
-  inference?: boolean;
-  category?: string;
   title: string;
   quote: string;
   status: string;
@@ -58,25 +80,7 @@ export const prompts: Record<string, string> = {
   acceptance: "How will you decide the work is ready?",
   style: "Could you share a design reference?",
 };
-export const DOCUMENT_KINDS = [
-  "Project Brief",
-  "Software Requirements Specification",
-  "Business Requirements Document",
-  "Project Proposal",
-  "Quotation",
-  "Development Roadmap",
-  "User Stories",
-  "Acceptance Criteria",
-  "Test Cases",
-  "Functional Requirements",
-  "Non-Functional Requirements",
-  "Scope Agreement Draft",
-  "Change Request Report",
-  "Meeting Summary",
-] as const;
-export const doubleNegationPattern =
-  /\b(?:not without|not exclude|do not (?:remove|drop|exclude|break|lose|skip|omit|disable)|don['’]t want to (?:drop|remove|exclude|break|lose|skip|omit|disable)|do not want to (?:drop|remove|exclude|break|lose|skip|omit|disable)|don['’]t (?:drop|remove|exclude|break|lose|skip|omit|disable)|never (?:omit|exclude|remove|drop|break|lose)|won['’]t (?:drop|remove|exclude|break|lose|skip|omit|disable)|not optional)\b/i;
-export const extract = (text: string) => {
+export function extract(text: string) {
   const facts: Fact[] = [];
   function add(
     key: string,
@@ -85,32 +89,24 @@ export const extract = (text: string) => {
     hours = 0,
     status = "Confirmed",
   ) {
-    if (
-      !facts.some(
-        (r) => r.key === key && r.status === status && r.title === title,
-      )
-    )
+    if (!facts.some((r) => r.key === key && r.status === status))
       facts.push({ key, title, quote, hours, status });
   }
   for (const raw of text.split(
-    /(?<=[.!?])\s+|\n|;|,\s*(?=(?:no |without |but ))|\s+(?:but|however|and also)\s+|\s+and\s+(?=(?:no |not |without |we |need |add |include |two.factor|2fa|[a-z]+ [a-z]+(?:[.!?]|$)|custom |an? ))|\s+with\s+(?=confidence scores)/i,
+    /(?<=[.!?])\s+|\n|;|,\s*(?=(?:no |without |but ))/i,
   )) {
     const s = raw.trim();
     if (!s) continue;
     const before = facts.length;
     const excluded =
-      /नहीं|मत जोड़|వద్దు|అవసరం లేదు/.test(s) ||
       /\b(no|without|exclude[d]?|remove|never|not|don['’]t|do not|isn['’]t)\b/i.test(
         s,
       );
-    const status =
-      doubleNegationPattern.test(s) ||
-      /[?？]|शायद|हो सकता|अगर|కావచ్చు|బహుశా|అయితే/.test(s) ||
-      /\b(?:if|optional|could|maybe|possibly|unless|might)\b/i.test(s)
+    const status = excluded
+      ? "Excluded"
+      : /\b(maybe|might|possibly)\b/i.test(s)
         ? "Ambiguous"
-        : excluded
-          ? "Excluded"
-          : "Confirmed";
+        : "Confirmed";
     const match = (
       key: string,
       re: RegExp,
@@ -119,14 +115,7 @@ export const extract = (text: string) => {
       state = status,
     ) => {
       const m = s.match(re);
-      if (m)
-        add(
-          key,
-          title || m[0],
-          excluded || state === "Ambiguous" ? s : m[0],
-          hours,
-          state,
-        );
+      if (m) add(key, title || m[0], excluded ? s : m[0], hours, state);
     };
     match(
       "pages",
@@ -143,19 +132,6 @@ export const extract = (text: string) => {
       "style",
       /modern|beautiful|stylish/i,
       "Visual direction",
-      0,
-      "Ambiguous",
-    );
-    match(
-      "twoFactor",
-      /two[- ]factor authentication|2FA/i,
-      "Two-factor authentication",
-    );
-    match("platform", /\b(?:ios|android|web|mobile) app(?:lication)?\b/i, "");
-    match(
-      "deadline",
-      /\b(?:(?:in|within) \d+ (?:days?|weeks?|months?)|tomorrow|next (?:week|month))\b/i,
-      "",
       0,
       "Ambiguous",
     );
@@ -188,9 +164,7 @@ export const extract = (text: string) => {
       "Client supplies menu and prices · awaiting assets",
     );
     match("contactType", /contact details only/i, "Contact details only");
-    if (/\bbooking form\b/i.test(s))
-      match("booking", /booking form/i, "Booking form");
-    else match("form", /\b(?:contact |enquiry )?form\b/i, "Contact form", 5);
+    match("form", /\b(?:contact |enquiry )?form\b/i, "Contact form", 5);
     match("ordering", /online ordering|order online/i, "Online ordering", 24);
     match("payment", /(?:online )?payments?|checkout/i, "Payments", 18);
     match("hosting", /[^.]*hosting[^.]*/i, "");
@@ -217,48 +191,18 @@ export const extract = (text: string) => {
       "dark mode",
       "delivery tracking",
     ]) {
-      if (term === "booking" && /\bbooking form\b/i.test(s)) continue;
       if (term === "search" && /doctor search/i.test(s)) continue;
-      match(term, new RegExp("\\b" + term + "\\b", "i"), "", 0);
+      match(term, new RegExp("\\b" + term + "\\b", "i"), "", 8);
     }
     if (
       before === facts.length &&
       s.length > 2 &&
       !/^(thanks|ok|yes|no)[.!]?$/i.test(s)
-    ) {
-      const title =
-        s
-          .replace(/^(?:we |i )?(?:need|want|require|add|include)\s+/i, "")
-          .replace(/[.!?]$/, "")
-          .trim() || s;
-      add(title.toLowerCase(), title.slice(0, 120), s, 0, status);
-      const fact = facts.at(-1);
-      if (fact && status !== "Excluded")
-        fact.question =
-          "What outcome should we verify for “" + fact.title + "”?";
-    }
-  }
-  for (const f of facts) {
-    if (
-      ["budget", "deadline"].includes(f.key) &&
-      facts.some((other) => other !== f && other.key === f.key)
     )
-      f.status = "Ambiguous";
-    if (
-      facts.some(
-        (other) =>
-          other !== f && other.key === f.key && other.status !== f.status,
-      )
-    )
-      f.status = "Ambiguous";
-    if (f.status === "Ambiguous" && !prompts[f.key])
-      f.question =
-        "Should “" + f.title + "” be included, and under what conditions?";
-    if (f.key === "twoFactor")
-      f.needs = ["Identity service", "Recovery method"];
+      add(s.toLowerCase(), s.slice(0, 140), s, 8, status);
   }
   return facts;
-};
+}
 export const uid = () => crypto.randomUUID();
 export type Requirement = Fact & {
   id: string;
@@ -276,13 +220,6 @@ export type Message = {
   channel: string;
   out: boolean;
   external?: string;
-  sender?: string;
-  invalidWindow?: boolean;
-  thread?: string;
-  delivery?: string;
-  subject?: string;
-  reference?: string;
-  replyTo?: string;
 };
 export type Draft = {
   rich?: import("./content").Content;
@@ -292,9 +229,6 @@ export type Draft = {
   kind: string;
 };
 export type Approval = Draft & {
-  projectName?: string;
-  clientName?: string;
-  draftOnly?: boolean;
   asset?: string;
   currency: string;
   token: string;
@@ -313,34 +247,7 @@ export type Task = {
   due: string;
   criteria: string;
 };
-export type DocumentVersion = {
-  id: string;
-  kind: string;
-  doc: string;
-  docSource?: string;
-  rich?: Draft["rich"];
-  version: number;
-  at: number;
-  scope: number;
-};
 export type Project = Draft & {
-  gmail?: { email: string; connection: string; threads: string[] };
-  docSource?: string;
-  processedJobs?: string[];
-  conversation?: NonNullable<Project["answer"]>[];
-  answer?: {
-    text: string;
-    query: string;
-    citations: { id: string; quote: string }[];
-    source: string;
-  };
-  documents: DocumentVersion[];
-  documentId?: string;
-  clientId: string;
-  currency: string;
-  followup?: { due: number; attempts: number; message: string };
-  suggestions?: string[];
-  reviewedDeps?: Record<string, string>;
   id: string;
   name: string;
   client: string;
@@ -352,13 +259,7 @@ export type Project = Draft & {
   history: (Draft & { at: number; label: string; version: number })[];
   links: Approval[];
   tasks: Task[];
-  scenarios: {
-    name: string;
-    hours: number;
-    pricing: Pricing;
-    selected?: string[];
-    settings?: Record<string, string>;
-  }[];
+  scenarios: { name: string; hours: number; pricing: Pricing }[];
   asked: string[];
   channel: string;
   source: string;
@@ -367,17 +268,7 @@ export type Workspace = {
   rev: number;
   projects: Project[];
   profile: Record<string, string>;
-  clients: {
-    id: string;
-    name: string;
-    email: string;
-    phone: string;
-    archived: boolean;
-  }[];
-  role?: string;
-  workspaceId?: string;
-  baseUrl?: string;
-  local?: boolean;
+  demo: boolean;
   events: { at: number; label: string; pid: string; read: boolean }[];
 };
 export function current(d: Draft) {
@@ -390,29 +281,9 @@ export function included(d: Draft) {
     (r) => r.review === "Accepted" && r.status === "Confirmed",
   );
 }
-export function deliverable(r: Fact) {
-  return (
-    ![
-      "deadline",
-      "budget",
-      "hosting",
-      "acceptance",
-      "menuOwner",
-      "contactType",
-      "photos",
-      "style",
-      "technology",
-    ].includes(r.key) &&
-    !["constraint", "timeline", "budget", "acceptance", "objective"].includes(
-      r.category || "",
-    )
-  );
-}
 export function cost(d: Draft) {
   return estimate(
-    included(d)
-      .filter(deliverable)
-      .reduce((s, r) => s + r.hours, 0),
+    included(d).reduce((s, r) => s + r.hours, 0),
     d.pricing,
   );
 }
@@ -452,21 +323,19 @@ export function readiness(d: Draft) {
   };
 }
 export function dependencies(r: Fact) {
-  return r.needs?.length
-    ? r.needs
-    : /payment|ordering/.test(r.key)
-      ? [
-          "Payment gateway",
-          "Merchant account",
-          "Payment verification",
-          "Transaction records",
-          "Refund processing",
-        ]
-      : r.key === "menu"
-        ? ["Menu content", "Photos"]
-        : r.key === "form"
-          ? ["Recipient address", "Spam protection"]
-          : [];
+  return /payment|ordering/.test(r.key)
+    ? [
+        "Payment gateway",
+        "Merchant account",
+        "Payment verification",
+        "Transaction records",
+        "Refund processing",
+      ]
+    : r.key === "menu"
+      ? ["Menu content", "Photos"]
+      : r.key === "form"
+        ? ["Recipient address", "Spam protection"]
+        : [];
 }
 export function record(
   w: Workspace,
@@ -510,7 +379,6 @@ export function ingest(
     )
   )
     throw Error("Duplicate message");
-  if (out) delete p.followup;
   if (!out && facts.some((f) => !f.quote || !text.includes(f.quote)))
     throw Error("Unsupported evidence");
   if (out)
@@ -524,19 +392,11 @@ export function ingest(
     for (const f of facts) {
       const prev =
         old.find((r) => r.key === f.key && r.review === "Accepted") ??
-        old.find((r) => r.key === f.key) ??
-        p.req.findLast((r) => r.key === f.key && r.mid === m.id);
-      if (
-        prev &&
-        prev.title.toLowerCase() === f.title.toLowerCase() &&
-        prev.status === f.status &&
-        prev.mid !== m.id
-      )
-        continue;
+        old.find((r) => r.key === f.key);
+      if (prev && prev.title === f.title && prev.status === f.status) continue;
       const change =
         (!!prev && prev.status !== "Ambiguous") ||
         (!prev &&
-          f.status !== "Excluded" &&
           ![
             "menuOwner",
             "contactType",
@@ -545,8 +405,7 @@ export function ingest(
             "acceptance",
             "deadline",
           ].includes(f.key) &&
-          (p.links.some((a) => a.state === "Approved") ||
-            old.some((r) => r.review === "Accepted")));
+          p.links.some((a) => a.state === "Approved"));
       p.req.push({
         ...f,
         id: uid(),
@@ -570,30 +429,28 @@ export function ingest(
         : "Client message analysed",
     !out,
   );
-  if (!out && p.mode === "Assisted follow-up" && w.profile.auto === "yes") {
-    delete p.followup;
-    const qs = clarify(p).slice(0, 3);
+  if (!out && p.mode === "Autopilot" && w.demo && w.profile.auto === "yes") {
+    const qs = questions(p)
+      .filter((k) => !p.asked.includes(k))
+      .slice(0, 3);
     if (
       qs.length &&
       p.messages.filter((x) => x.out).length < Number(w.profile.limit || 3)
     ) {
-      p.followup = {
-        due: Date.now() + Number(w.profile.followHours || 24) * 3600000,
-        attempts: 0,
-        message: qs.join(" "),
-      };
-      record(w, p, "Clarification draft scheduled", false);
+      ingest(
+        w,
+        p,
+        qs.map((k) => prompts[k]).join(" "),
+        "Demo automation",
+        true,
+      );
     }
   }
 }
 export function review(p: Project, r: Requirement, action: string) {
   r.review = action;
   if (action === "Accepted") {
-    if (r.status === "Ambiguous" && !r.decision) {
-      r.review = "Clarify";
-      return;
-    }
-    if (r.status === "Ambiguous" && r.decision) r.status = "Confirmed";
+    if (r.status === "Ambiguous") r.status = "Confirmed";
     for (const old of p.req)
       if (
         old.id !== r.id &&
@@ -610,23 +467,7 @@ export function create(
   text = "",
   channel = "Manual",
 ) {
-  let contact = w.clients.find(
-    (c) => !c.archived && c.name.toLowerCase() === client.toLowerCase(),
-  );
-  if (!contact) {
-    contact = {
-      id: uid(),
-      name: client,
-      email: "",
-      phone: "",
-      archived: false,
-    };
-    w.clients.push(contact);
-  }
   const p: Project = {
-    clientId: contact.id,
-    currency: w.profile.currency || "INR",
-    documents: [],
     id: uid(),
     name,
     client,
@@ -657,8 +498,29 @@ export function create(
   else record(w, p, "Project created");
   return p;
 }
-export function init(): Workspace {
-  return { rev: 0, projects: [], profile: {}, events: [], clients: [] };
+export function init(demo: boolean): Workspace {
+  const w: Workspace = {
+    rev: 0,
+    projects: [],
+    profile: demo
+      ? { name: "Varun", currency: "INR", timezone: "Asia/Kolkata" }
+      : {},
+    demo,
+    events: [],
+  };
+  if (demo)
+    examples
+      .slice()
+      .reverse()
+      .forEach(([name, client, msg], i) => {
+        const p = create(w, name, client, msg, i % 2 ? "WhatsApp" : "Gmail");
+        p.req
+          .filter((r) => r.status !== "Ambiguous")
+          .forEach((r) => review(p, r, "Accepted"));
+        p.unread = i > 3;
+        record(w, p, "Initial review");
+      });
+  return w;
 }
 export const stages = [
   "Backlog",
@@ -669,41 +531,10 @@ export const stages = [
 ];
 export function generate(p: Project, currency: string) {
   const c = cost(p),
-    list = included(p).filter(deliverable);
+    list = included(p);
   const lines = list.map((r) => {
-    const h =
-      r.title +
-      (r.hours
-        ? " · " + r.hours + " h"
-        : !deliverable(r)
-          ? ""
-          : " · effort unestimated");
+    const h = r.title + " · " + r.hours + " h";
     switch (p.kind) {
-      case "Business Requirements Document":
-        return (
-          "Stakeholder need · " + r.title + " · " + r.priority + " priority"
-        );
-      case "Project Proposal":
-        return "Proposed delivery · " + h;
-      case "Functional Requirements":
-        return (
-          "FR-" +
-          (p.req.indexOf(r) + 1) +
-          " · " +
-          r.title +
-          " · verify against R" +
-          (p.req.indexOf(r) + 1)
-        );
-      case "Non-Functional Requirements":
-        return (
-          r.title +
-          " · " +
-          (r.category === "quality"
-            ? r.quote
-            : "Performance, accessibility and reliability targets pending review")
-        );
-      case "Scope Agreement Draft":
-        return "Agreed item for review · " + r.title;
       case "Quotation":
         return h + " · " + money(p.pricing.rate * 100 * r.hours, currency);
       case "User Stories":
@@ -716,11 +547,7 @@ export function generate(p: Project, currency: string) {
         return (
           h +
           " · Prerequisites: " +
-          (p.reviewedDeps?.[r.id] === "Rejected"
-            ? "Rejected by reviewer"
-            : (dependencies(r).join(", ") || "Review before scheduling") +
-              " · " +
-              (p.reviewedDeps?.[r.id] || "Pending review"))
+          (dependencies(r).join(", ") || "Review before scheduling")
         );
       case "Software Requirements Specification":
         return (
@@ -740,43 +567,12 @@ export function generate(p: Project, currency: string) {
           .filter((r) => r.change)
           .map((r) => r.title + " · " + r.review + " · " + r.hours + " h")
       : p.kind === "Meeting Summary"
-        ? p.messages.filter((m) => !m.external).map((m) => m.text)
+        ? p.messages.map((m) => m.text)
         : [];
   return [
     p.kind + " · " + p.name,
     "Prepared for " + p.client,
-    (
-      {
-        "Project Brief": "Objectives and deliverables",
-        "Software Requirements Specification":
-          "System requirements · priority and traceability",
-        "Business Requirements Document":
-          "Business outcomes · stakeholder needs for " + p.client,
-        "Project Proposal": "Proposed work packages · subject to client review",
-        Quotation:
-          "Itemised labour at " +
-          money(p.pricing.rate * 100, currency) +
-          "/h · testing " +
-          p.pricing.testing +
-          " h · buffer " +
-          p.pricing.buffer +
-          "% · expenses " +
-          money(p.pricing.external * 100, currency),
-        "Development Roadmap": "Work sequence and suggested prerequisites",
-        "User Stories": "User goals and expected outcomes",
-        "Acceptance Criteria": "Sign-off conditions",
-        "Test Cases":
-          "Verification plan · compare observed and expected results",
-        "Functional Requirements":
-          "Functional behaviour · review each capability",
-        "Non-Functional Requirements":
-          "Quality attributes · validate measurable targets for each deliverable",
-        "Scope Agreement Draft":
-          "Scope of work · changes require renewed review by " + p.client,
-        "Change Request Report": "Baseline and proposed variations",
-        "Meeting Summary": "Decisions and discussion log",
-      } as Record<string, string>
-    )[p.kind] || "Scope and deliverables",
+    "Scope and deliverables",
     ...lines.map((x) => "• " + x),
     ...extra,
     "Exclusions",
@@ -788,65 +584,10 @@ export function generate(p: Project, currency: string) {
       " / " +
       c.days +
       " working days (indicative)",
-    "Constraints and client inputs",
-    ...included(p)
-      .filter((r) => !deliverable(r))
-      .map((r) => r.title),
-    "Evidence register",
-    ...current(p)
-      .filter((r) => r.review === "Accepted")
-      .map((r) => {
-        const m = p.messages.find((m) => m.id === r.mid);
-        return (
-          "R" +
-          (p.req.indexOf(r) + 1) +
-          " · " +
-          r.title +
-          " · " +
-          (m
-            ? m.channel +
-              " · " +
-              new Date(m.at).toISOString() +
-              " · " +
-              m.id +
-              " · “" +
-              r.quote +
-              "”"
-            : "Human decision") +
-          (r.decision ? " · " + r.decision : "")
-        );
-      }),
     "To Be Confirmed",
     ...questions(p).map((k) => prompts[k]),
     ...current(p)
       .filter((r) => r.review !== "Accepted")
       .map((r) => r.title + " · " + r.review),
   ].join("\n");
-}
-export function clarify(p: Project) {
-  const custom = current(p)
-    .filter((r) => r.review !== "Accepted" && r.status !== "Excluded")
-    .flatMap((r) => (r.question ? [r.question] : []));
-  return [...new Set([...custom, ...questions(p).map((k) => prompts[k])])]
-    .filter((q) => !p.messages.some((m) => m.out && m.text.includes(q)))
-    .slice(0, 5);
-}
-export function shortcutHint(platform = "") {
-  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘ K" : "Ctrl+K";
-}
-export function blockers(p: Draft) {
-  const unresolved = current(p).filter(
-    (r) =>
-      r.review !== "Accepted" ||
-      r.status === "Ambiguous" ||
-      r.status === "Conflicting",
-  );
-  return [
-    ...(!included(p).some(deliverable) ? ["Accept a deliverable"] : []),
-    ...included(p)
-      .filter((r) => deliverable(r) && !r.hours && r.origin !== "Edited")
-      .map((r) => "Review hours for " + r.title),
-    ...unresolved.map((r) => r.title),
-    ...questions(p).map((k) => prompts[k]),
-  ];
 }
