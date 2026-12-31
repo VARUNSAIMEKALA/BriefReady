@@ -21,10 +21,10 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { Brand } from "@/components/Brand";
-import { Button } from "@/components/ui/button";
-import { examples, extract, estimate, defaults, money } from "@/lib/engine";
-import "./landing.css";
+import { Brand } from "@/frontend/components/Brand";
+import { Button } from "@/frontend/components/ui/button";
+import { examples, extract, estimate, defaults, money } from "@/shared/engine";
+import "@/frontend/styles/landing.css";
 
 const steps = [
   {
@@ -58,6 +58,7 @@ function Navigation() {
       <div className="wrap topbar">
         <Brand />
         <button
+          suppressHydrationWarning
           className="menuToggle"
           onClick={() => setOpen(!open)}
           aria-label="Toggle navigation"
@@ -209,6 +210,7 @@ function RequestLab() {
         <label>
           Sample project
           <select
+            suppressHydrationWarning
             onChange={(e) => {
               const message = examples[Number(e.target.value)][2];
               write(message);
@@ -223,6 +225,7 @@ function RequestLab() {
           </select>
         </label>
         <textarea
+          suppressHydrationWarning
           aria-label="Sample requirement"
           value={input}
           onChange={(e) => {
@@ -232,6 +235,7 @@ function RequestLab() {
           maxLength={2000}
         />
         <Button
+          suppressHydrationWarning
           disabled={!input.trim()}
           onClick={() => {
             showOriginal(false);
@@ -245,10 +249,15 @@ function RequestLab() {
       </div>
       <div className="results" id="requirements" tabIndex={-1}>
         <div className="switcher">
-          <button aria-pressed={original} onClick={() => showOriginal(true)}>
+          <button
+            suppressHydrationWarning
+            aria-pressed={original}
+            onClick={() => showOriginal(true)}
+          >
             Original message
           </button>
           <button
+            suppressHydrationWarning
             disabled={!input.trim()}
             aria-pressed={!original}
             onClick={() => showOriginal(false)}
@@ -398,6 +407,7 @@ export default function Landing() {
             <label>
               Additional development hours <b>{hours} h</b>
               <input
+                suppressHydrationWarning
                 type="range"
                 min="0"
                 max="80"

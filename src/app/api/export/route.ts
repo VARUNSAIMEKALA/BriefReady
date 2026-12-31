@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { check, fail } from "@/services/store";
-import { render } from "@/services/render";
+import { check, fail, jsonBody } from "@/backend/services/store";
+import { render } from "@/backend/services/render";
+
 export async function POST(req: NextRequest) {
   try {
     check(req);
@@ -11,9 +12,10 @@ export async function POST(req: NextRequest) {
         label: z.enum(["Draft", "Approved", "Pending", "Changes requested"]),
         format: z.enum(["PDF", "DOCX"]),
       })
-      .parse(await req.json());
+      .parse(await jsonBody(req));
     return new Response(new Uint8Array(await render(text, label, format)), {
       headers: {
+        "Cache-Control": "private, no-store",
         "Content-Type":
           format === "PDF"
             ? "application/pdf"

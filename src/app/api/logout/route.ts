@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { ok } from "@/backend/http/response";
+
 export function POST() {
-  const res = NextResponse.json({ success: true });
+  const res = ok(true);
   res.cookies.delete("br-demo");
   return res;
 }

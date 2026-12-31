@@ -1,8 +1,19 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { admin, load, save, check, ok, fail, Failure } from "@/services/store";
-import { record, included, current, cost, questions } from "@/lib/engine";
+import {
+  admin,
+  load,
+  save,
+  check,
+  ok,
+  fail,
+  Failure,
+  jsonBody,
+} from "@/backend/services/store";
+import { record, included, current, cost, questions } from "@/shared/engine";
+
 export async function POST(req: NextRequest) {
+  let uploadedPath = "";
   try {
     check(req);
     const { token, state, comment, asset } = z
@@ -14,7 +25,7 @@ export async function POST(req: NextRequest) {
         state: z.enum(["Approved", "Changes requested"]).optional(),
         comment: z.string().trim().max(3000).default(""),
       })
-      .parse(await req.json());
+      .parse(await jsonBody(req));
     const id = token.split(".")[0],
       w = await load(id);
     const p = w.projects.find((p) => p.links.some((l) => l.token === token)),
@@ -45,11 +56,13 @@ export async function POST(req: NextRequest) {
             contentType: ext === "png" ? "image/png" : "image/jpeg",
           });
         if (error) throw new Failure("Upload failed");
+        uploadedPath = path;
         a.asset = path;
       }
       Object.assign(a, { state, comment, time: Date.now() });
       record(w, p, "Client · " + state, false);
       await save(id, w);
+      uploadedPath = "";
     }
     return ok({
       assets: !w.demo,
@@ -68,6 +81,11 @@ export async function POST(req: NextRequest) {
       questions: questions(a),
     });
   } catch (e) {
+    if (uploadedPath)
+      await admin()
+        .storage.from("briefready")
+        .remove([uploadedPath])
+        .catch(() => {});
     return fail(e);
   }
 }

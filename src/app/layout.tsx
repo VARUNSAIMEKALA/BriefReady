@@ -3,7 +3,7 @@ import "@fontsource-variable/cormorant-garamond/wght-italic.css";
 import "@fontsource-variable/bodoni-moda/index.css";
 import "@fontsource-variable/dm-sans/index.css";
 import "@fontsource-variable/inter/index.css";
-import "./globals.css";
+import "@/frontend/styles/globals.css";
 import { Toaster } from "sonner";
 export const metadata = {
   title: "BriefReady — Every project starts with a conversation",

@@ -1,12 +1,14 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { create, init } from "../../src/lib/engine";
-import { analyse } from "../../src/services/ai";
-vi.mock("../../src/services/store", () => ({
+import { create, init } from "../../src/shared/engine";
+import { analyse } from "../../src/backend/services/ai";
+vi.mock("../../src/backend/services/store", () => ({
   env: { LOCAL_AI_URL: "http://localhost:11434" },
   hash: (s: string) => s,
 }));
 afterEach(() => vi.unstubAllGlobals());
-function setup(overrides: Partial<Record<"messageId" | "quote" | "status", string>>) {
+function setup(
+  overrides: Partial<Record<"messageId" | "quote" | "status", string>>,
+) {
   const w = init(false),
     p = create(w, "Test", "Mira");
   const requirement = {

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import {
   check,
   identity,
+  unchanged,
   load,
   save,
   secret,
@@ -9,9 +10,10 @@ import {
   fail,
   ok,
   remove,
-  env,
-} from "@/services/store";
-import { analyse } from "@/services/ai";
+  jsonBody,
+} from "@/backend/services/store";
+import { providerStatus } from "@/backend/config/env";
+import { analyse } from "@/backend/services/ai";
 import {
   create,
   generate,
@@ -21,14 +23,20 @@ import {
   record,
   review,
   uid,
-} from "@/lib/engine";
-import { command } from "@/lib/commands";
+} from "@/shared/engine";
+import { command } from "@/shared/commands";
 export async function POST(req: NextRequest) {
   try {
     check(req);
-    const c = command.parse(await req.json());
+    const c = command.parse(await jsonBody(req));
     const { op, text, id, name, fields } = c;
     const who = await identity(req, op === "demo");
+    if (
+      op === "read" &&
+      c.rev !== undefined &&
+      (await unchanged(who.id, c.rev))
+    )
+      return ok({ unchanged: true });
     let w = await load(who.id, true);
     if (op !== "read" && op !== "demo") {
       if (w.rev !== c.rev)
@@ -284,13 +292,7 @@ export async function POST(req: NextRequest) {
     }
     const res = ok({
       ...w,
-      providers: {
-        Gemini: !!env.GEMINI_API_KEY,
-        Gmail: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-        WhatsApp: !!(env.WHATSAPP_ACCESS_TOKEN && env.META_APP_SECRET),
-        Ollama: !!env.LOCAL_AI_URL,
-        Transcription: !!env.LOCAL_TRANSCRIPTION_URL,
-      },
+      providers: providerStatus(),
     });
     if (who.cookie && op === "demo")
       res.cookies.set("br-demo", who.cookie, {

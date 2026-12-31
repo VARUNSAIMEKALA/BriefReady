@@ -1,6 +1,16 @@
 export default {
   devIndicators: false,
   serverExternalPackages: ["@react-pdf/renderer", "docx"],
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "motion",
+      "recharts",
+      "@dnd-kit/core",
+      "@tiptap/react",
+      "@xyflow/react",
+    ],
+  },
   async headers() {
     return [
       {

@@ -15,7 +15,7 @@ import {
   questions,
   examples,
   cost,
-} from "../../src/lib/engine";
+} from "../../src/shared/engine";
 describe("Evidence and review", () => {
   it("keeps exclusions out of deliverables", () => {
     const p = init(true).projects[0];
