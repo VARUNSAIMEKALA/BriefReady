@@ -185,3 +185,37 @@ test("approved scope survives the Juniper reversal", async ({ request }) => {
   });
   expect(invalid.status()).toBe(400);
 });
+
+test("landing page connects client messages, source quotes and estimates", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("link", { name: "Product", exact: true }).click();
+  await expect(page.getByRole("navigation")).toBeHidden();
+  await page
+    .getByLabel("Sample project")
+    .selectOption({ label: "Hospital appointments" });
+  await expect(page.getByLabel("Sample requirement")).toHaveValue(
+    /doctor search/,
+  );
+  await page
+    .getByLabel("Sample requirement")
+    .fill("Home page. No online ordering.");
+  await page.getByRole("button", { name: "Analyse locally" }).click();
+  const panel = page.locator("#requirements");
+  await panel.locator("summary").filter({ hasText: "Online ordering" }).click();
+  await expect(panel.getByText("“No online ordering.”")).toBeVisible();
+  await panel.getByRole("button", { name: "Original message" }).click();
+  await expect(panel.locator("blockquote")).toContainText(
+    "Home page. No online ordering.",
+  );
+  await page
+    .getByRole("slider", { name: /Additional development hours/ })
+    .fill("24");
+  for (const selector of ["#approval", "figure"]) {
+    await expect(page.locator(selector)).toContainText("₹52,800");
+    await expect(page.locator(selector)).toContainText("6 working days");
+  }
+});

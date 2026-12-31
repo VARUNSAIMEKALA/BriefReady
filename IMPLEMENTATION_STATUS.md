@@ -5,7 +5,7 @@ This is a locally runnable vertical slice of the specification. The 50 sections 
 | Phase | Implemented | Outstanding |
 | --- | --- | --- |
 | Foundation | Next App Router, strict TypeScript, npm lockfile, local fonts, shared tokens, SQL migrations, isolated local demo and server commands | Normalized schema, generated DB types, tenant roles and production retention |
-| Experience | Native landing page, original folio, pointer and scroll motion, comparison control, local analysis, simulator preview, responsive workspace, theme, keyboard search, sidebar and focus mode | No reference images were supplied. Folder opening and individual sheet motion, detailed scroll connections, alternate workspace selection, and a full AA audit remain |
+| Experience | Illustrated Juniper Café brief, editable sample requests, message and scope comparison with source quotes, linked estimate simulator, responsive workspace, theme, keyboard search, sidebar and focus mode | Alternate workspace selection and a full AA audit remain |
 | Core | Six demo projects, profile onboarding, dashboard, project creation, evidence selection, local extraction, proposed changes and review, basic clients and activity | Full client identity management, custom roles, comprehensive decision lifecycle, robust natural-language classification |
 | Communication | Resizable inbox, manual import, copy and record replies, simulated replies, basic question handling, takeover, browser file text extraction, optional signed-in connectors and queue | Gmail manual thread sync only. No mailbox polling, live outbound UI or attachment browser. WhatsApp is limited to one configured test route. Media handling is partial. No automatic external sending or validated multilingual speech |
 | Intelligence | Project keyword retrieval, local patterns, validated AI adapter, source checks, changes, readiness, risk prompts, suggested graph, pricing, saved scenario comparisons, version replay | Free-form contextual AI, semantic search, complete contradiction handling, risk register, work calendars, resource optimization, and detailed scenario restoration |
@@ -19,4 +19,4 @@ The local demo stores files on the host and uses a persistent browser cookie. Th
 
 The most important next tests are multi-account RLS and storage access, provider failure and revocation, reliable queue retries, invalid and mixed-language evidence, and large-history performance. See INTEGRATIONS.md, SECURITY.md and DEPLOYMENT.md.
 
-Final local validation passed lint, TypeScript, production build, 62 Vitest cases and four Playwright tests. The final Chromium check also confirmed graph readability and persisted basic rich text. See TESTING.md for the tested scope.
+Final local validation passed lint, TypeScript, production build, 62 Vitest cases and five Playwright tests. The final Chromium check also confirmed graph readability and persisted basic rich text. See TESTING.md for the tested scope.

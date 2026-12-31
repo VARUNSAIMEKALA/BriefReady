@@ -19,7 +19,7 @@ Stop dev while building. Playwright starts the built app on port 3100, using /us
 - Engine tests cover evidence rejection, duplicate messages, ambiguity, exclusions, scope changes, readiness, takeover, arithmetic and dependencies. The parameterized dataset combines ten feature phrases with five intent forms. 50/50 expected classifications passed on that synthetic set. This is not an estimate of real-world accuracy.
 - Provider tests stub network calls and check fallback for a wrong message ID, unsupported quote and negation reversal, project cache isolation and demo offline behavior. React Testing Library checks the disabled submission control.
 - Playwright exercises the landing page, project creation, evidence, replies, scope rejection, review, costing, simulation, document generation, three downloads, client decision, task stage, replay, reload and reset. HTTP integration tests check isolation, optimistic writes, stale approvals and preservation of the Juniper baseline when ordering is proposed again.
-- The public page is checked for horizontal overflow at all nine requested viewport dimensions. Axe runs WCAG 2.0 A/AA and 2.1 AA tags at 360 × 800. Additional Chromium inspection covered desktop and phone landing, dashboard and inbox, plus a desktop montage and 360-pixel width checks for twelve workspace views.
+- The landing page test checks mobile navigation, sample selection, source quotes and synchronised pricing in the simulator and brief. The public page is checked for horizontal overflow at all nine requested viewport dimensions. Axe runs WCAG 2.0 A/AA and 2.1 AA tags at 360 × 800. Additional Chromium inspection covered desktop and phone landing, dashboard and inbox, plus a desktop montage and 360-pixel width checks for twelve workspace views.
 
 ## Boundaries
 
@@ -27,4 +27,4 @@ Download tests check successful completion, not print fidelity. No full keyboard
 
 ## Recorded local run
 
-Node 24.22.3 and npm 11.19.1 on Linux. npm install, lint, strict type checking and production build succeeded. Vitest passed 62 cases in three files. Playwright passed four tests against the production server in 31.5 seconds. A separate Chromium smoke test confirmed the revised graph showed menu prerequisites and a bold paragraph survived autosave and reload. The optional provider calls in the unit suite were mocked.
+Node 24.22.3 and npm 11.19.1 on Linux. npm install, lint, strict type checking and production build succeeded. Vitest passed 62 cases in three files. Playwright passed five tests against the production server in 9.6 seconds. A separate Chromium smoke test confirmed the revised graph showed menu prerequisites and a bold paragraph survived autosave and reload. The optional provider calls in the unit suite were mocked.
