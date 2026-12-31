@@ -34,7 +34,9 @@ test("account lifecycle", async ({ page }) => {
       .click();
   await page.goto("/");
   const login = credentials();
-  await click("Create your first brief");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await click("Create account");
+  await expect(page.getByRole("button", { name: "Sign up" })).toBeVisible();
   await page.getByLabel("Email").fill(login.email);
   await page.locator("[name=password]").fill(login.password);
   await click("Sign up");
@@ -254,8 +256,14 @@ test("approved scope survives the Juniper reversal", async ({ request }) => {
     text: "Launch on 18 June 2027. Can we add online ordering after all?",
   });
   const change = n.projects[0].req.find((r: { change: boolean }) => r.change);
+  expect(change.status).toBe("Ambiguous");
+  const premature = await request.post("/api/workspace", {
+    data: { op: "review", pid, rev: n.rev, id: change.id, text: "Accepted" },
+  });
+  expect(premature.status()).toBe(400);
   const updated = await post({
     op: "review",
+    fields: { decision: "Online ordering" },
     pid,
     rev: n.rev,
     id: change.id,
@@ -507,6 +515,24 @@ test("scanned PDF, page limit and appending files", async ({ page }) => {
     ctx.font = "bold 56px sans-serif";
     ctx.fillText("Project brief", 30, 90);
   });
+  const { Document, Packer, Paragraph } = await import("docx");
+  const word = await Packer.toBuffer(
+    new Document({ sections: [{ children: [new Paragraph("अनुरोध అభ్యర్థన")] }] }),
+  );
+  await file.setInputFiles({
+    name: "brief.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: word,
+  });
+  await expect(input).toHaveValue(/अनुरोध అభ్యర్థన/);
+  const image = await maker.locator("canvas").screenshot();
+  await file.setInputFiles({
+    name: "screen.png",
+    mimeType: "image/png",
+    buffer: image,
+  });
+  await expect(input).toHaveValue(/Project brief/i, { timeout: 35000 });
   const buffer = await maker.pdf();
   await page
     .getByLabel("OCR language")
@@ -641,6 +667,17 @@ test("settings sub-routes, dark theme axe, analytics counts, scenario round-trip
   await page.goto("/settings/profile");
   await expect(page.getByText("Personal details")).toBeVisible();
   await expect(page.getByText("Security & data")).toBeHidden();
+  await page.goto("/settings/preferences");
+  const consent = page.getByRole("checkbox", {
+    name: /I consent to processing/,
+  });
+  await expect(consent).not.toBeChecked();
+  await consent.click();
+  await expect(consent).toBeChecked();
+  await page.reload();
+  await expect(consent).toBeChecked();
+  await consent.click();
+  await expect(consent).not.toBeChecked();
   await page.goto("/settings/usage");
   await expect(page.getByText(/AI requests · 0 \/ 30/)).toBeVisible();
   await page.goto("/settings/security");
@@ -696,7 +733,9 @@ test("settings sub-routes, dark theme axe, analytics counts, scenario round-trip
   // Full named scenario save, reload, load, and delete round-trip
   await page.goto("/simulator/" + pid);
   await page.getByLabel("Scenario name").fill("Rush launch");
-  await page.getByLabel("Holidays · YYYY-MM-DD, comma separated").fill("2027-01-26");
+  await page
+    .getByLabel("Holidays · YYYY-MM-DD, comma separated")
+    .fill("2027-01-26");
   await page.getByLabel("Hourly rate").fill("1500");
   await page.getByRole("button", { name: "Save scenario" }).click();
   await expect(page.getByText(/Load Rush launch/)).toBeVisible();
@@ -728,7 +767,11 @@ test("settings sub-routes, dark theme axe, analytics counts, scenario round-trip
     text: "Concurrent client update.",
   });
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("status")).toContainText(/Save failed|Project changed/);
+  await expect(page.getByRole("status")).toContainText(
+    /Save failed|Project changed/,
+  );
   await expect(editor).toContainText("Unsaved local edit");
-  await expect(page.getByRole("button", { name: "Copy unsaved text" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Copy unsaved text" }),
+  ).toBeVisible();
 });

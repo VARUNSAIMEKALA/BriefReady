@@ -1,10 +1,19 @@
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { api, date, download, path, useWork, values } from "@/lib/client";
 import { cost, current, money, Project, readiness } from "@/lib/engine";
 import { toast } from "sonner";
+function useClock() {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 const metrics = [
   "Active projects",
   "Clients",
@@ -34,10 +43,16 @@ function filter(p: Project, i: number, now: number) {
 export function Overview({ analytics }: { analytics: boolean }) {
   const { w } = useWork(),
     [days, set] = useState(0),
-    [now] = useState(Date.now);
+    now = useClock();
+  const latest = new Map<string, number>();
+  for (const event of w.events)
+    latest.set(event.pid, Math.max(event.at, latest.get(event.pid) || 0));
   const active = w.projects.filter(
     (x) =>
-      !x.archived && (!days || now - x.history.at(-1)!.at < days * 86400000),
+      !x.archived &&
+      (!days ||
+        now - Math.max(latest.get(x.id) || 0, x.history.at(-1)?.at || 0) <
+          days * 86400000),
   );
   const pending = active.filter(
     (x) =>
@@ -236,20 +251,20 @@ export function Overview({ analytics }: { analytics: boolean }) {
             ))}
         </div>
       </div>
-        <div className="card">
-          <h2>Activity</h2>
-          {w.events.slice(0, 6).map((e, i) => (
-            <Link
-              className="item"
-              href={"/projects/" + e.pid + "/history"}
-              key={i}
-            >
-              {e.label}
-              <small>{date(e.at, w.profile.timezone)}</small>
-            </Link>
-          ))}
-          {!w.events.length && <small>No recent activity</small>}
-        </div>
+      <div className="card">
+        <h2>Activity</h2>
+        {w.events.slice(0, 6).map((e, i) => (
+          <Link
+            className="item"
+            href={"/projects/" + e.pid + "/history"}
+            key={i}
+          >
+            {e.label}
+            <small>{date(e.at, w.profile.timezone)}</small>
+          </Link>
+        ))}
+        {!w.events.length && <small>No recent activity</small>}
+      </div>
     </>
   );
 }
@@ -471,7 +486,7 @@ export function NewProject() {
           />
         </label>
         <small>
-          {w.profile.ai !== "off" && (w.providers.Gemini || w.providers.Ollama)
+          {w.profile.ai === "on" && (w.providers.Gemini || w.providers.Ollama)
             ? "Your configured AI provider will process this request."
             : "Limited local rules · review every result"}
         </small>
@@ -544,8 +559,10 @@ export function Profile({
             ? []
             : steps;
   const showData =
-    !onboarding && (!section || ["preferences", "security", "usage"].includes(section));
-  const showTeam = !onboarding && (!section || section === "workspace") && !w.local;
+    !onboarding &&
+    (!section || ["preferences", "security", "usage"].includes(section));
+  const showTeam =
+    !onboarding && (!section || section === "workspace") && !w.local;
   return (
     <>
       <h1>
@@ -618,14 +635,22 @@ export function Profile({
                   ) : (
                     <input
                       disabled={!isOwner}
-                      required={["name", "team", "rate", "day", "limit"].includes(
-                        k,
-                      )}
+                      required={[
+                        "name",
+                        "team",
+                        "rate",
+                        "day",
+                        "limit",
+                      ].includes(k)}
                       pattern={k === "weekdays" ? "[0-6]+" : undefined}
                       type={
-                        ["team", "day", "rate", "limit", "followHours"].includes(
-                          k,
-                        )
+                        [
+                          "team",
+                          "day",
+                          "rate",
+                          "limit",
+                          "followHours",
+                        ].includes(k)
                           ? "number"
                           : "text"
                       }
@@ -715,7 +740,7 @@ export function Profile({
               <input
                 type="checkbox"
                 disabled={!isOwner}
-                checked={w.profile.ai !== "off"}
+                checked={w.profile.ai === "on"}
                 onChange={(e) =>
                   act({
                     op: "profile",
@@ -723,7 +748,9 @@ export function Profile({
                   })
                 }
               />{" "}
-              Use configured AI for project content
+              I consent to processing project content and selected client
+              messages with configured AI providers (Gemini or Ollama). Gemini
+              sends data outside this workspace.
             </label>
           )}
           {(!section || section === "usage") && (
@@ -769,7 +796,9 @@ export function Profile({
                 </button>
               </div>
               {!isOwner && (
-                <small>Only the workspace owner can delete the workspace.</small>
+                <small>
+                  Only the workspace owner can delete the workspace.
+                </small>
               )}
             </>
           )}
@@ -780,7 +809,7 @@ export function Profile({
 }
 export function Operations({ route }: { route: string }) {
   const { w, act } = useWork(),
-    [now] = useState(Date.now),
+    now = useClock(),
     [unread, set] = useState(false);
   if (route === "integrations")
     return (
@@ -819,6 +848,7 @@ export function Operations({ route }: { route: string }) {
           <label>
             <input
               type="checkbox"
+              disabled={w.role !== "owner"}
               checked={w.profile.auto === "yes"}
 
               onChange={(e) =>
@@ -832,7 +862,10 @@ export function Operations({ route }: { route: string }) {
           </label>
           {w.profile.auto === "yes" &&
             w.projects
-              .filter((p) => p.followup && p.mode === "Assisted follow-up")
+              .filter(
+                (p) =>
+                  !p.archived && p.followup && p.mode === "Assisted follow-up",
+              )
               .map((p) => (
                 <Link key={p.id} href={"/inbox/" + p.id}>
                   {p.name} ·{" "}
@@ -871,50 +904,61 @@ export function Operations({ route }: { route: string }) {
   );
 }
 function Gmail() {
+  type Choice = { id: string; title: string };
   const { w } = useWork(),
+    cache = useQueryClient(),
     [status, set] = useState("Check connection before importing"),
     [busy, wait] = useState(false),
-    [email, write] = useState(""),
-    [messages, options] = useState<{ id: string; title: string }[]>([]),
+    [pid, select] = useState(""),
+    [messages, options] = useState<Choice[]>([]),
     [thread, choose] = useState(""),
-    [threads, list] = useState<{ id: string; title: string }[]>([]);
-  async function request(op: string, fields?: Record<string, string>) {
-    if (busy) return;
+    [threads, list] = useState<Choice[]>([]);
+  const p = w.projects.find((x) => x.id === pid && !x.archived);
+  const email = w.clients.find(
+    (c) => c.id === p?.clientId && !c.archived,
+  )?.email;
+  const disabled = busy || w.local || !w.providers.Gmail || w.role !== "owner";
+  function reset() {
+    choose("");
+    options([]);
+    list([]);
+  }
+  async function request(op: string, fields: Record<string, unknown> = {}) {
+    if (disabled) return;
     wait(true);
-    set(op === "sync" ? "Syncing…" : "Checking…");
+    set("Checking…");
     try {
-      const data = await api<string | number | typeof threads>(
-        { op, ...fields },
+      const data = await api<string | number | Choice[]>(
+        { op, ...(p ? { pid } : {}), ...fields },
         "integrations/gmail",
       );
       if (op === "connect") location.assign(String(data));
       else if (Array.isArray(data)) {
+        reset();
         if (op === "messages") {
+          choose(String(fields.thread));
           options(data);
-          set(
-            data.length ? "Choose a message to import" : "No matching messages",
-          );
-        } else {
-          list(data);
-          options([]);
-          choose("");
-          set(data.length ? "Select a conversation" : "No matching threads");
-        }
+        } else list(data);
+        set(
+          data.length
+            ? "Review the selection below"
+            : "No eligible items found",
+        );
       } else {
-        if (op === "disconnect" || op === "sync") {
-          list([]);
-          options([]);
-          choose("");
+        if (op !== "status") {
+          reset();
+          await cache.invalidateQueries({ queryKey: ["workspace"] });
         }
         set(
           op === "sync"
-            ? data + " message imported. Search again for subsequent replies."
+            ? "Selected message imported"
             : op === "disconnect"
               ? "Disconnected"
               : String(data),
         );
       }
     } catch (e) {
+      reset();
       set((e as Error).message);
     } finally {
       wait(false);
@@ -924,105 +968,124 @@ function Gmail() {
     <div className="card stack">
       <h2>Gmail</h2>
       <p role="status">
-        {w.local ? "Requires a configured Supabase account" : status}
+        {w.local
+          ? "Requires a configured Supabase account"
+          : !w.providers.Gmail
+            ? "Configure Gmail OAuth first"
+            : status}
       </p>
       <div className="actions">
         {["connect", "status", "disconnect"].map((op) => (
-          <button
-            disabled={
-              busy || w.local || !w.providers.Gmail || w.role !== "owner"
-            }
-            key={op}
-            onClick={() => request(op)}
-          >
+          <button disabled={disabled} key={op} onClick={() => request(op)}>
             {op}
           </button>
         ))}
       </div>
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          request("threads", { email });
-        }}
-      >
-        <label>
-          Authorised client address
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => {
-              write(e.target.value);
-              list([]);
-            }}
-          />
-        </label>
-        <Button
-          disabled={busy || w.local || !w.providers.Gmail || w.role !== "owner"}
+      <label>
+        Project
+        <select
+          disabled={disabled}
+          value={pid}
+          onChange={(e) => {
+            reset();
+            select(e.target.value);
+            set("Check the project and client before linking.");
+          }}
         >
-          Find client threads
-        </Button>
-      </form>
-      {threads.length > 0 && (
+          <option value="">Choose project</option>
+          {w.projects
+            .filter((x) => !x.archived)
+            .map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name} · {x.client}
+              </option>
+            ))}
+        </select>
+      </label>
+      {p && !email && (
+        <p>
+          Set the active client’s email in <Link href="/clients">Clients</Link>.
+        </p>
+      )}
+      {email && (
+        <>
+          <small>Client · {email} · Search uses message headers only.</small>
+          <Button disabled={disabled} onClick={() => request("threads")}>
+            Find client threads
+          </Button>
+        </>
+      )}
+      {threads
+        .filter((t) => !p?.gmail?.threads.includes(t.id))
+        .map((t) => (
+          <button
+            key={t.id}
+            disabled={disabled}
+            onClick={() => {
+              if (
+                confirm(
+                  "Link " + t.title + " to " + p?.name + " for " + email + "?",
+                )
+              )
+                request("link", { thread: t.id, confirmed: true });
+            }}
+          >
+            Link · {t.title}
+          </button>
+        ))}
+      {p?.gmail?.threads.map((t) => (
+        <div className="actions" key={t}>
+          <button
+            disabled={disabled}
+            onClick={() => request("messages", { thread: t })}
+          >
+            Review thread · {t}
+          </button>
+          <button
+            disabled={disabled}
+            onClick={() => request("unlink", { thread: t })}
+          >
+            Detach
+          </button>
+        </div>
+      ))}
+      {messages.length > 0 && (
         <form
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            request(messages.length ? "sync" : "messages", {
+            request("sync", {
+              thread,
               ...values(e.currentTarget),
-              email,
+              confirmed: true,
             });
           }}
         >
           <label>
-            Thread
-            <select
-              name="thread"
-              required
-              value={thread}
-              onChange={(e) => {
-                choose(e.target.value);
-                options([]);
-              }}
-            >
-              <option value="">Choose thread</option>
-              {threads.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
+            Message · UTC
+            <select name="message" required>
+              <option value="">Choose message</option>
+              {messages.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Project
-            <select required name="pid">
-              {w.projects.map((x) => (
-                <option value={x.id} key={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
+            <input type="checkbox" required /> I confirm this message belongs to{" "}
+            {p?.name} and may be imported.{" "}
+            {w.profile.ai === "on" && (w.providers.Gemini || w.providers.Ollama)
+              ? "I consent to analysis by the configured AI provider."
+              : "Limited local rules apply."}
           </label>
-          {messages.length > 0 && (
-            <label>
-              Message · UTC
-              <select required name="message">
-                {messages.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <Button disabled={busy}>
-            {messages.length
-              ? "Import selected message"
-              : "List authorised messages"}
-          </Button>
+          <Button disabled={disabled}>Import selected message</Button>
         </form>
       )}
+      <small>
+        Detaching stops new imports and replies. Existing evidence stays in the
+        workspace. Account deletion is available in Settings.
+      </small>
       {w.events
         .filter((e) => e.label.startsWith("Gmail sync"))
         .slice(0, 5)

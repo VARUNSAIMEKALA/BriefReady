@@ -29,12 +29,16 @@ export async function api<T>(body: unknown, path = "workspace") {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(150000),
   });
   const json = await res.json();
   if (res.status === 401 && path === "workspace")
     location.replace("/login?expired=1");
-  if (!json.success) throw Error(json.error.message);
+  if (!json.success) {
+    const error = Error(json.error.message);
+    if (res.status === 401 || res.status === 403) error.name = "AccessDenied";
+    throw error;
+  }
   return json.data as T;
 }
 export function values(form: HTMLFormElement) {

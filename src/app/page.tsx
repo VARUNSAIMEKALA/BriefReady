@@ -2,15 +2,12 @@
 import Link from "next/link";
 import {
   ArrowUpRight,
-  Menu,
-  X,
   Check,
   MessageSquareText,
   Sparkles,
   CircleHelp,
-  ArrowDown,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,30 +120,28 @@ function Organizer() {
   );
 }
 export default function Landing() {
-  const [open, toggle] = useState(false),
-    [deadline, pick] = useState(false);
+  const [ordering, pick] = useState(true);
+  const [organise, showOrganiser] = useState(false);
+  useEffect(() => {
+    function reveal() {
+      if (location.hash === "#organise") {
+        showOrganiser(true);
+        requestAnimationFrame(() =>
+          document.getElementById("organise")?.scrollIntoView(),
+        );
+      }
+    }
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, []);
   return (
     <main className="public">
       <header>
         <Brand />
-        <button
-          className="mobile"
-          aria-expanded={open}
-          aria-label="Toggle navigation"
-          onClick={() => toggle(!open)}
-        >
-          {open ? <X /> : <Menu />}
-        </button>
-        <nav className={open ? "open" : ""} onClick={() => toggle(false)}>
-          <a href="#product">Product</a>
+        <nav aria-label="Main">
           <a href="#how">How it works</a>
-          <a href="#integrations">Integrations</a>
           <Link href="/login">Sign in</Link>
-          <Button asChild>
-            <Link href="/signup">
-              Get started <ArrowUpRight size={17} />
-            </Link>
-          </Button>
         </nav>
       </header>
       <section id="product" className="intro">
@@ -156,103 +151,80 @@ export default function Landing() {
             Project briefs &amp; approvals
           </div>
           <h1>
-            Clarity in
+            From chat to
             <br />
-            <em>every detail.</em>
+            <em>clear scope.</em>
           </h1>
           <p>
-            Turn client conversations into a clear scope, a cost estimate and a
-            brief you can both sign off on.
+            Catch changes in client requests, see what they cost and turn the
+            agreed scope into a project brief.
           </p>
           <Button asChild>
-            <Link href="/signup">
-              Create your first brief <ArrowUpRight size={18} />
+            <Link href="/demo">
+              Try Demo <ArrowUpRight size={18} />
             </Link>
           </Button>
-          <a href="#organise" className="localLink">
-            Organise a message locally <ArrowDown size={16} />
-          </a>
+          <small className="localLink">
+            Explore a sample project without signing up.
+          </small>
         </div>
         <div className="illustration">
           <div className="incoming stack">
             <div className="row spread">
               <span className="row">
-                <MessageSquareText size={17} /> Client message
+                <MessageSquareText size={17} /> Juniper Café
               </span>
-              <small>Illustration</small>
+              <small>Sample request</small>
             </div>
             <p>
-              “We need a <mark>booking form</mark> on the site. Could we launch{" "}
-              <mark>next Friday?</mark>”
+              “I need a <mark>three-page website</mark> for my café. Can we add{" "}
+              <mark>online ordering</mark> after all?”
             </p>
           </div>
           <div className="wire">
-            <Sparkles size={15} /> AI extraction
+            <Sparkles size={15} /> Scope review
           </div>
           <div className="output stack">
             <div className="row spread">
               <h2>Project brief</h2>
-              <small>Awaiting review</small>
+              <small>Draft</small>
             </div>
-            <button aria-pressed={!deadline} onClick={() => pick(false)}>
-              <Check size={17} />
-              Booking form <span>Confirmed</span>
+            <button aria-pressed={!ordering} onClick={() => pick(false)}>
+              <Check size={17} /> Café website <span>Confirmed</span>
             </button>
-            <button aria-pressed={deadline} onClick={() => pick(true)}>
-              <CircleHelp size={17} />
-              Launch date <span>Unclear</span>
+            <button aria-pressed={ordering} onClick={() => pick(true)}>
+              <CircleHelp size={17} /> Online ordering <span>Unclear</span>
             </button>
             <div aria-live="polite" className="evidenceLine">
-              {deadline
-                ? "Clarify · Which date and time zone do you mean by “next Friday”?"
-                : "Evidence · “We need a booking form on the site.”"}
+              {ordering
+                ? "Should ordering be ready at launch or wait for a later phase?"
+                : "Three pages · Home, Menu and Contact"}
             </div>
           </div>
         </div>
       </section>
-      <section id="how" className="chapter night">
-        <div className="eyebrow">
-          <b />
-          How it works
+      <section id="how" className="night walkthrough">
+        <h2>How it works</h2>
+        <div>
+          <h3>Review the request</h3>
+          <p>Check each requirement against the client’s words.</p>
         </div>
-        <h2>
-          From first request <em>to approval.</em>
-        </h2>
-        <div className="duo">
-          <div>
-            <h3>01 · Review the evidence</h3>
-            <p>
-              Paste a request or import a conversation. Check the original words
-              behind each suggestion and ask about missing details.
-            </p>
-          </div>
-          <div>
-            <h3>02 · Agree on scope</h3>
-            <p>
-              Set hours and rates, compare schedules and edit your brief. Share
-              a draft for feedback or send the resolved scope for approval.
-            </p>
-          </div>
+        <div>
+          <h3>Resolve changes</h3>
+          <p>Compare costs and timelines before adding a feature.</p>
+        </div>
+        <div>
+          <h3>Share the brief</h3>
+          <p>
+            Give the client a draft with the scope, price and open questions.
+          </p>
         </div>
       </section>
-      <Organizer />
-      <section className="chapter" id="integrations">
-        <div className="eyebrow">
-          <b />
-          Integrations
-        </div>
-        <h2>
-          Bring the conversation <em>with you.</em>
-        </h2>
-        <p>
-          Start with pasted text and files. With provider setup and permission,
-          import Gmail threads, receive WhatsApp messages and analyse
-          requirements with Gemini or a local model.
-        </p>
-        <Link href="/login">Sign in to manage connections ↗</Link>
-      </section>
+      {organise && <Organizer />}
       <footer className="row">
-        <Brand />
+        <a href="#organise" onClick={() => showOrganiser(true)}>
+          Organise your own request
+        </a>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
       </footer>

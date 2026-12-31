@@ -17,14 +17,7 @@ export default async function Page({
   const [route, key, tab] = path;
   if (path.length === 1) {
     if (["product", "how-it-works", "connections"].includes(route))
-      redirect(
-        "/#" +
-          (route === "product"
-            ? "product"
-            : route === "connections"
-              ? "integrations"
-              : "how"),
-      );
+      redirect("/#" + (route === "product" ? "product" : "how"));
     if (["privacy", "terms"].includes(route)) return <Legal route={route} />;
     if (
       ["login", "signup", "forgot-password", "reset-password"].includes(route)

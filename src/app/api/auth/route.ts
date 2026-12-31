@@ -1,4 +1,4 @@
-import { jsonBody } from "@/services/store";
+import { jsonBody, rateKey } from "@/services/store";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -29,7 +29,10 @@ export async function POST(req: NextRequest) {
       })
       .parse(await jsonBody(req));
     if (op === "session") return ok(Boolean(await account()));
-    const key = req.headers.get("x-forwarded-for") || "local",
+    if (attempts.size > 10000)
+      for (const [address, times] of attempts)
+        if ((times.at(-1) || 0) < Date.now() - 60000) attempts.delete(address);
+    const key = rateKey(req),
       recent = (attempts.get(key) || []).filter((t) => t > Date.now() - 60000);
     if (recent.length >= 15)
       throw new Failure("Please wait one minute and try again", 429);

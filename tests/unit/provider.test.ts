@@ -12,6 +12,7 @@ function setup(
 ) {
   const w = init(),
     p = create(w, "Test", "Mira");
+  w.profile.ai = "on";
   const requirement = {
     messageId: "input",
     title: "Ordering",

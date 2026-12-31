@@ -174,6 +174,7 @@ describe("BR-101 dynamic Graph version and Gmail reply fallback", () => {
       thread: "th1",
       subject: "Project Brief",
     });
+    p.gmail={email:"client@example.org",threads:["th1"],connection:(await import("../../src/services/store")).hash(mockedStore.secret)};
     let sentRaw = "";
     vi.stubGlobal(
       "fetch",
@@ -208,6 +209,7 @@ describe("BR-102 AI context, human decision citations, unconfigured copy, usageM
     delete process.env.GEMINI_API_KEY;
     process.env.LOCAL_AI_URL = "http://127.0.0.1:11434///";
     const w = init();
+    w.profile.ai="on";
     const p = create(w, "Context", "Client", "Need login.");
     ingest(w, p, "Which auth option do you prefer?", "Manual", true);
     const hdId = crypto.randomUUID();

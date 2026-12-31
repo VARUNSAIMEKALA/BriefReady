@@ -21,17 +21,39 @@ export class Failure extends Error {
   }
 }
 const limits = new Map<string, number>();
+export function sameOrigin(req: NextRequest) {
+  const origin = req.headers.get("origin");
+  if (req.headers.get("sec-fetch-site") === "cross-site") return false;
+  if (!origin) return true;
+  // NextURL normalizes loopback names. Compare the original HTTP authority.
+  const expected = env.NEXT_PUBLIC_APP_URL
+    ? new URL(env.NEXT_PUBLIC_APP_URL).origin
+    : req.nextUrl.protocol +
+      "//" +
+      (req.headers.get("host") || req.nextUrl.host);
+  return origin === expected;
+}
+// Trust forwarded addresses only behind a proxy that replaces the header.
+export function rateKey(req: NextRequest) {
+  const source = env.VERCEL
+    ? req.headers.get("x-vercel-forwarded-for")
+    : env.BR_TRUST_PROXY === "true"
+      ? req.headers.get("x-forwarded-for")
+      : null;
+  return source?.split(",")[0].trim().slice(0, 64) || "local";
+}
 export function check(req: NextRequest) {
   if (
-    !req.headers.get("content-type")?.startsWith("application/json") ||
-    req.headers.get("sec-fetch-site") === "cross-site"
+    req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+      "application/json" ||
+    !sameOrigin(req)
   )
     throw new Failure("Forbidden", 403);
   if (Number(req.headers.get("content-length")) > 500000)
     throw new Failure("Input too large", 413);
   if (limits.size > 10000)
     for (const [ip, until] of limits) if (until < Date.now()) limits.delete(ip);
-  const key = req.headers.get("x-forwarded-for") || "local";
+  const key = rateKey(req);
   const now = Date.now(),
     next = Math.max(limits.get(key) || 0, now) + 150;
   if (next > now + 30000) throw new Failure("Slow down and retry", 429);
@@ -44,13 +66,15 @@ export async function identity(req: NextRequest) {
   if (id === user.id) return { ...user, role: "owner", actor: user.id };
   if (local() || !z.uuid().safeParse(id).success)
     throw new Failure("Forbidden", 403);
-  const { data } = await admin()
+  const { data, error } = await admin()
     .from("workspace_members")
     .select("role")
     .eq("workspace_id", id)
     .eq("user_id", user.id)
     .maybeSingle();
-  if (!data) throw new Failure("Forbidden", 403);
+  if (error) throw error;
+  if (!data || !["viewer", "member", "admin"].includes(data.role))
+    throw new Failure("Forbidden", 403);
   return { ...user, id, role: data.role as string, actor: user.id };
 }
 export function normalize(w: Workspace) {

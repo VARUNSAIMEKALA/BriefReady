@@ -100,7 +100,8 @@ export async function account() {
     const {
       data: { user },
     } = await (await sessionClient()).auth.getUser();
-    if (user) return { id: user.id, email: user.email || "" };
+    if (user?.email_confirmed_at && user.email)
+      return { id: user.id, email: user.email };
   }
 }
 export async function logout() {

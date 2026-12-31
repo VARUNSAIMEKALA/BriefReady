@@ -11,7 +11,7 @@ Commands use same-origin POST with application/json and the signed-in browser's 
 | /api/review | token alone reads a time-limited proposal. Add state Approved or Changes requested, comment and optional base64 asset to submit once. Feedback requires a comment. Draft-only links cannot approve. |
 | /api/assets | id is the review token. Authorised project owner or admin obtains a 60-second image download URL. |
 | /api/export | Provide format PDF or DOCX and exactly one of pid for the current authenticated draft or token for a review. Returns binary data. The server resolves text and status. Markdown and clipboard are local actions. |
-| /api/integrations/gmail | Owner commands connect, status, disconnect, threads with email, messages with email and thread, sync with email, thread, message and pid. GET handles the OAuth callback. |
+| /api/integrations/gmail | Owner commands connect, status and disconnect. threads requires pid. link, unlink and messages take pid and thread. sync adds message. Both link and sync require confirmed=true. Client email is resolved server-side. GET handles the OAuth callback. |
 | /api/integrations/whatsapp | Owner sends an empty object to verify the business phone and read routes, or disconnect with sender digits to remove their route. |
 | /api/webhooks/whatsapp | GET performs subscription verification. POST requires Meta's raw-body signature and configured phone ID. |
 | /api/jobs | Empty object lists the most recent 40 owner jobs. retry is a failed job UUID. |
@@ -35,3 +35,5 @@ Use the latest response revision for each mutation. Project operations require p
 | tasks, task | Create approved deliverables or update task id, stage and details. |
 
 Bad input returns 400. Unauthenticated or forbidden operations return 401 or 403. Missing records return 404. Stale writes or reviews return 409. Revocation and expiry return 410 on review. Oversized JSON returns 413. Rate limits return 429. Do not automatically replay a send after a network failure.
+
+Provider sends use the workspace command send with the latest inbound id, pid, rev, text, channel and fields containing approved="yes" and recipient matching the saved contact. The server reserves the send before provider contact. Conflicting or uncertain sends require reconciliation. The worker returns completed and reminders counts.

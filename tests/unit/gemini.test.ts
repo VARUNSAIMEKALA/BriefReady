@@ -37,6 +37,7 @@ it("uses Gemini JSON envelope and links questions, dependencies and documents to
       response({ answer: "Booking was requested.", citations }),
     )
     .mockResolvedValueOnce(response({ answer: "Booking brief", citations }));
+  w.profile.ai = "on";
   vi.stubGlobal("fetch", network);
   const facts = await analyse(w, p, "Add reports");
   expect(network.mock.calls[0][0]).toContain("/test-model:generateContent");
@@ -58,6 +59,7 @@ it("uses Gemini JSON envelope and links questions, dependencies and documents to
 it("rejects foreign citations and never publishes unsupported assistant content", async () => {
   const w = init(),
     p = create(w, "One", "Client", "Need booking.");
+  w.profile.ai = "on";
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
@@ -71,3 +73,53 @@ it("rejects foreign citations and never publishes unsupported assistant content"
   expect(p.answer?.text).toMatch(/Insufficient/);
   expect(p.answer?.citations).toHaveLength(0);
 });
+it.each([
+  ["We need login", "budget", "Budget $5000", "login"],
+  ["Enable booking", "deadline", "Launch tomorrow", "booking"],
+  ["Need search", "login", "Biometric login", "search"],
+  ["Login चाहिए", "approval", "Client approved", "Login"],
+])(
+  "rejects unsupported claims even with a literal quote in %s",
+  async (text, key, title, quote) => {
+    const w = init(),
+      p = create(w, "Web", "Client");
+    w.profile.ai = "on";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          requirements: [
+            { messageId: "input", key, title, quote, status: "Confirmed" },
+          ],
+        }),
+      ),
+    );
+    const facts = await analyse(w, p, text);
+    expect(facts.some((f) => f.title === title)).toBe(false);
+  },
+);
+it.each(["Login चाहिए या नहीं?", "login కావాలా?", "Maybe include login?"])(
+  "leaves mixed questions unresolved · %s",
+  async (text) => {
+    const w = init(),
+      p = create(w, "Web", "Client");
+    w.profile.ai = "on";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          requirements: [
+            {
+              messageId: "input",
+              key: "login",
+              title: "Login",
+              quote: text,
+              status: "Confirmed",
+            },
+          ],
+        }),
+      ),
+    );
+    expect((await analyse(w, p, text))[0].status).toBe("Ambiguous");
+  },
+);

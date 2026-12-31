@@ -1,3 +1,4 @@
+import { audioFormat } from "./bytes";
 async function recognize(image: File | HTMLCanvasElement, language: string) {
   const { createWorker } = await import("tesseract.js");
   const worker = await createWorker(language, 1, {
@@ -32,23 +33,51 @@ export function audioContentType(file: Pick<File, "type" | "name">) {
 }
 export async function read(file: File, language = "eng") {
   if (file.size > 8 * 1024 ** 2) throw Error("Maximum file size is 8 MB");
+  if (!file.size) throw Error("Empty file");
   let text = "";
-  const isPdf =
-    file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-  const isImage =
-    /^image\/(png|jpeg)$/.test(file.type) ||
-    (!file.type && /\.(png|jpe?g)$/i.test(file.name));
-  const isAudio =
-    file.type.startsWith("audio/") ||
-    /\.(wav|mp3|ogg|webm|m4a)$/i.test(file.name);
-  if (file.type === "text/plain" || /\.txt$/i.test(file.name))
-    text = await file.text();
-  else if (isPdf) {
+  const ext = file.name.toLowerCase().split(".").pop() || "";
+  const mime = file.type.toLowerCase().split(";")[0].trim();
+  const header = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const magic = (...sig: number[]) => sig.every((n, i) => header[i] === n);
+  const isImage = /^(png|jpg|jpeg)$/.test(ext),
+    isPdf = ext === "pdf",
+    isAudio = /^(mp3|wav|webm|ogg|m4a)$/.test(ext);
+  const matches = (...types: string[]) =>
+    !mime || mime === "application/octet-stream" || types.includes(mime);
+  if (!(
+    (ext === "txt" && matches("text/plain")) ||
+    (isPdf && matches("application/pdf") && magic(37, 80, 68, 70, 45)) ||
+    (ext === "docx" &&
+      matches(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/zip",
+      ) &&
+      magic(80, 75, 3, 4)) ||
+    (ext === "png" &&
+      matches("image/png") &&
+      magic(137, 80, 78, 71, 13, 10, 26, 10)) ||
+    (/^jpe?g$/.test(ext) && matches("image/jpeg") && magic(255, 216, 255)) ||
+    (isAudio &&
+      matches(
+        "audio/" + ext,
+        audioContentType({ name: file.name, type: "" }),
+        "audio/x-" + ext,
+      ) &&
+      audioFormat(header) ===
+        audioContentType({ name: file.name, type: "" }).split("/")[1])
+  ))
+    throw Error("Unsupported file or mismatched content");
+  if (ext === "txt") {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(
+      await file.arrayBuffer(),
+    );
+    if (text.includes("\0")) throw Error("Use a UTF-8 text file");
+  } else if (isPdf) {
     const pdf = await import("pdfjs-dist");
     pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     const task = pdf.getDocument({ data: await file.arrayBuffer() });
-    const doc = await task.promise;
     try {
+      const doc = await task.promise;
       if (doc.numPages > 50)
         throw Error(
           "PDF exceeds 50 pages. Split it before importing. No text was imported.",
@@ -81,14 +110,38 @@ export async function read(file: File, language = "eng") {
     } finally {
       await task.destroy();
     }
-  } else if (/\.docx$/i.test(file.name))
+  } else if (ext === "docx") {
+    const data = await file.arrayBuffer();
+    const zip = await (await import("jszip")).default.loadAsync(data);
+    const entries = Object.values(zip.files);
+    if (entries.length > 1000 || !zip.file("word/document.xml"))
+      throw Error("Unsupported Word document");
+    let total = 0;
+    for (const entry of entries) {
+      if (entry.dir) continue;
+      const size = (entry as unknown as { _data: { uncompressedSize: number } })
+        ._data.uncompressedSize;
+      if (!Number.isSafeInteger(size) || size < 0 || (total += size) > 32000000)
+        throw Error("Word document exceeds the expanded size limit");
+    }
     text = (
       await (
-        await import("mammoth")
-      ).extractRawText({ arrayBuffer: await file.arrayBuffer() })
+        await import("mammoth/mammoth.browser.js")
+      ).default.extractRawText({ arrayBuffer: data })
     ).value;
-  else if (isImage) text = await recognize(file, language);
-  else if (isAudio) {
+  } else if (isImage) {
+    const image = new Image(),
+      url = URL.createObjectURL(file);
+    try {
+      image.src = url;
+      await image.decode();
+      if (image.naturalHeight * image.naturalWidth > 12000000)
+        throw Error("Image too large for OCR");
+      text = await recognize(file, language);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } else if (isAudio) {
     const contentType = audioContentType(file);
     if (!contentType)
       throw Error("Unsupported audio format. Use WAV, MP3, OGG, WebM or M4A.");

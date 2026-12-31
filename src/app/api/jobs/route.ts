@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
       .parse(await jsonBody(req));
     const table = () => admin().from("processing_jobs");
     if (retry) {
-      const { error } = await table()
+      const { error, data: retried } = await table()
         .update({
           attempts: 0,
           status: "queued",
@@ -22,8 +22,11 @@ export async function POST(req: NextRequest) {
         })
         .eq("id", retry)
         .eq("workspace_id", id)
-        .eq("status", "failed");
+        .eq("status", "failed")
+        .select("id");
       if (error) throw error;
+      if (!retried?.length)
+        throw new Failure("Job is no longer available for retry", 409);
     }
     const { data, error } = await table()
       .select("id,status,last_error,attempts,provider,created_at")

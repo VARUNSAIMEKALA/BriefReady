@@ -24,3 +24,5 @@ Migration 001 establishes workspace ownership, membership, grants table, job que
 Compare project, client, message, link and task counts before and after first save. Test a stale revision and a second identity. Keep the backup until verified. For rollback, stop writers, preserve changes made after cutover, restore the pre-upgrade database with its matching application, then reconcile new changes privately. No automatic deletion by client or project name occurs.
 
 Local accounts use Node SQLite tables for accounts, hashed sessions and revision-checked workspace JSON. They do not migrate automatically to Supabase. Never expose the SQLite folder through a web server.
+
+Migration 004 adds the service-only br_notify_due function and a partial index. It locks workspaces, skips contended rows and updates the reminder marker, internal activity and revision atomically. The optional projects.body.gmail entry binds saved client email and thread IDs to a digest of the encrypted grant. Only the integrations table stores the encrypted grant.

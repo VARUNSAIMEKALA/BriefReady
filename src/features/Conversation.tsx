@@ -719,9 +719,19 @@ function SendOptions({
     (m) => m.channel === channel && m.external && !m.out,
   );
   const canSendProvider =
-    w.role === "owner" && !w.local && Boolean(w.providers[channel]);
+    w.role === "owner" &&
+    !w.local &&
+    !p.archived &&
+    !client?.archived &&
+    Boolean(w.providers[channel]) &&
+    (channel === "Gmail"
+      ? p.gmail?.threads.includes(last?.thread || "") &&
+        client?.email.toLowerCase() === last?.sender
+      : client?.phone === last?.sender);
   const whatsappExpired =
-    channel === "WhatsApp" && last && now - last.at >= 86400000;
+    channel === "WhatsApp" &&
+    last &&
+    (last.invalidWindow || last.at > now || now - last.at >= 86400000);
   return (
     <div className="stack">
       <a
@@ -748,8 +758,9 @@ function SendOptions({
           Open WhatsApp draft ↗
         </a>
       )}
-      {last?.sender && ["Gmail", "WhatsApp"].includes(channel) && (
-        canSendProvider && !whatsappExpired ? (
+      {last?.sender &&
+        ["Gmail", "WhatsApp"].includes(channel) &&
+        (canSendProvider && !whatsappExpired ? (
           <Button
             disabled={busy}
             onClick={async () => {
@@ -763,6 +774,7 @@ function SendOptions({
                 ) &&
                 (await act({
                   op: "send",
+                  fields: { approved: "yes", recipient: last.sender! },
                   channel: channel as "Gmail" | "WhatsApp",
                   text,
                   id: last.id,
@@ -779,12 +791,9 @@ function SendOptions({
               ? "Only the workspace owner can send messages."
               : whatsappExpired
                 ? "24-hour WhatsApp reply window closed. Use an approved Meta template or open a draft."
-                : "Configure " +
-                  channel +
-                  " in Integrations to send directly."}
+                : "Configure " + channel + " in Integrations to send directly."}
           </small>
-        )
-      )}
+        ))}
     </div>
   );
 }

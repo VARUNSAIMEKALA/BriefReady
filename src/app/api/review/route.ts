@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { jsonBody } from "@/services/store";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
       w = await load(id, false, "", Boolean(state));
     const p = w.projects.find((p) => p.links.some((l) => l.token === token)),
       a = p?.links.find((l) => l.token === token);
-    if (!a || !p || Date.now() > a.expires)
+    if (!a || !p || !(a.expires > Date.now()))
       throw new Failure("Expired or revoked link", 410);
     if (a.state === "Pending" && p.version !== a.version)
       throw new Failure("Outdated proposal. Request a new link.", 409);
@@ -52,10 +53,22 @@ export async function POST(req: NextRequest) {
               ? "jpg"
               : "";
         if (!ext) throw new Failure("Use a PNG or JPEG image");
+        const cleaned = await sharp(data, {
+          limitInputPixels: 12000000,
+          failOn: "warning",
+        })
+          .rotate()
+          .toFormat(ext === "png" ? "png" : "jpeg")
+          .toBuffer()
+          .catch(() => {
+            throw new Failure("Invalid or oversized image");
+          });
+        if (cleaned.length > 500000)
+          throw new Failure("Please resize the image");
         const path = id + "/" + p.id + "/" + crypto.randomUUID() + "." + ext;
         const { error } = await admin()
           .storage.from("briefready")
-          .upload(path, data, {
+          .upload(path, cleaned, {
             contentType: ext === "png" ? "image/png" : "image/jpeg",
           });
         if (error) throw new Failure("Upload failed");
@@ -80,8 +93,8 @@ export async function POST(req: NextRequest) {
     return ok({
       draftOnly: a.draftOnly || blockers(a).length > 0,
       assets: !local(),
-      name: p.name,
-      client: p.client,
+      name: a.projectName ?? p.name,
+      client: a.clientName ?? p.client,
       doc: a.doc,
       rich: a.rich,
       kind: a.kind,

@@ -99,11 +99,13 @@ export const extract = (text: string) => {
     if (!s) continue;
     const before = facts.length;
     const excluded =
+      /नहीं|मत जोड़|వద్దు|అవసరం లేదు/.test(s) ||
       /\b(no|without|exclude[d]?|remove|never|not|don['’]t|do not|isn['’]t)\b/i.test(
         s,
       );
     const status =
       doubleNegationPattern.test(s) ||
+      /[?？]|शायद|हो सकता|अगर|కావచ్చు|బహుశా|అయితే/.test(s) ||
       /\b(?:if|optional|could|maybe|possibly|unless|might)\b/i.test(s)
         ? "Ambiguous"
         : excluded
@@ -242,6 +244,13 @@ export const extract = (text: string) => {
       facts.some((other) => other !== f && other.key === f.key)
     )
       f.status = "Ambiguous";
+    if (
+      facts.some(
+        (other) =>
+          other !== f && other.key === f.key && other.status !== f.status,
+      )
+    )
+      f.status = "Ambiguous";
     if (f.status === "Ambiguous" && !prompts[f.key])
       f.question =
         "Should “" + f.title + "” be included, and under what conditions?";
@@ -249,7 +258,7 @@ export const extract = (text: string) => {
       f.needs = ["Identity service", "Recovery method"];
   }
   return facts;
-}
+};
 export const uid = () => crypto.randomUUID();
 export type Requirement = Fact & {
   id: string;
@@ -268,6 +277,7 @@ export type Message = {
   out: boolean;
   external?: string;
   sender?: string;
+  invalidWindow?: boolean;
   thread?: string;
   delivery?: string;
   subject?: string;
@@ -282,6 +292,8 @@ export type Draft = {
   kind: string;
 };
 export type Approval = Draft & {
+  projectName?: string;
+  clientName?: string;
   draftOnly?: boolean;
   asset?: string;
   currency: string;
@@ -312,6 +324,7 @@ export type DocumentVersion = {
   scope: number;
 };
 export type Project = Draft & {
+  gmail?: { email: string; connection: string; threads: string[] };
   docSource?: string;
   processedJobs?: string[];
   conversation?: NonNullable<Project["answer"]>[];
@@ -727,7 +740,7 @@ export function generate(p: Project, currency: string) {
           .filter((r) => r.change)
           .map((r) => r.title + " · " + r.review + " · " + r.hours + " h")
       : p.kind === "Meeting Summary"
-        ? p.messages.map((m) => m.text)
+        ? p.messages.filter((m) => !m.external).map((m) => m.text)
         : [];
   return [
     p.kind + " · " + p.name,

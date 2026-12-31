@@ -14,8 +14,8 @@ import { whatsappStatus } from "@/services/connectors";
 export async function POST(req: NextRequest) {
   try {
     check(req);
-    const { id, role } = await identity(req);
-    if (role !== "owner" || id.length !== 36)
+    const { id, role, actor } = await identity(req);
+    if (actor !== id || role !== "owner" || id.length !== 36)
       throw new Failure("Supabase owner required", 403);
     const { disconnect } = z
       .strictObject({

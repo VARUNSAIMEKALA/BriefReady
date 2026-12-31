@@ -1,0 +1,192 @@
+.trial {
+  min-height: 100svh;
+  background: radial-gradient(ellipse at 20% 60%, #ebdbc5, transparent 50%);
+}
+.trial header button {
+  font-size: 14px;
+  gap: 8px;
+  padding-block: 10px;
+}
+.trialBody {
+  max-width: 1120px;
+  width: 86%;
+  margin: auto;
+  padding: clamp(32px, 4vw, 60px) 0;
+}
+.trial h1 {
+  font-size: clamp(42px, 5vw, 70px);
+  font-weight: 500;
+  margin: 9px 0 24px;
+}
+.progressList {
+  display: flex;
+  gap: clamp(18px, 4vw, 62px);
+  margin-bottom: 30px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.progressList li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.progressList span {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--linen);
+  border-radius: 50%;
+  width: 27px;
+  height: 27px;
+  flex: none;
+}
+.progressList [aria-current] {
+  font-weight: 600;
+  color: var(--ink);
+}
+.progressList [aria-current] span,
+.progressList .done span {
+  background: var(--midnight-navy);
+  color: var(--bg);
+  border-color: transparent;
+}
+.trialGrid {
+  display: grid;
+  grid-template-columns: 0.93fr 1.2fr;
+  align-items: start;
+  gap: clamp(26px, 4vw, 60px);
+}
+.trial .incoming {
+  max-width: none;
+  gap: 20px;
+}
+.trial .incoming p {
+  font-size: clamp(22px, 2vw, 29px);
+  line-height: 1.38;
+}
+.trial .incoming small {
+  border-top: 1px solid #ffffff36;
+  padding-top: 20px;
+}
+.trialPanel {
+  border-radius: 4px 4px 16px 16px;
+  gap: 18px;
+}
+.trialPanel h2 {
+  font-size: clamp(32px, 3vw, 42px);
+  outline: none;
+}
+.trialPanel h3 {
+  margin-bottom: 4px;
+  font-size: 26px;
+}
+.trialPanel p {
+  color: var(--sub);
+}
+.factLine,
+.scopeChoice {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.factLine[aria-pressed="true"],
+.scopeChoice[aria-pressed="true"] {
+  background: var(--surface-secondary);
+  box-shadow: inset 3px 0 var(--gold);
+}
+.factLine q,
+.scopeChoice small {
+  grid-column: 1/-1;
+  color: var(--sub);
+  font-size: 14px;
+}
+.scopeChoice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+.scopeChoice[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.scopeChoice span {
+  font-size: 20px;
+}
+.trialTotal {
+  display: grid;
+  padding: 16px 20px;
+  background: var(--surface-secondary);
+  border-radius: 8px;
+}
+.trialTotal strong {
+  font: 600 44px/1.2 var(--serif);
+}
+@media (max-width: 780px) {
+  .trialGrid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .trialBody {
+    width: 90%;
+    padding-top: 26px;
+  }
+  .trialPanel {
+    padding: 20px;
+    gap: 14px;
+  }
+  .trial .incoming {
+    gap: 10px;
+  }
+  .trial .incoming p {
+    font-size: 20px;
+  }
+  .trial aside {
+    gap: 8px;
+  }
+  .progressList {
+    gap: 12px;
+    font-size: 12px;
+    line-height: 1.3;
+    margin-bottom: 18px;
+  }
+  .progressList li {
+    gap: 5px;
+    flex: 1;
+    align-items: flex-start;
+  }
+  .progressList span {
+    width: 21px;
+    height: 21px;
+  }
+  .trial header button {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .factLine {
+    font-size: 15px;
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 430px) {
+  .trial .brand {
+    gap: 8px;
+    font-size: 20px;
+  }
+  .trial .brand span {
+    font-size: 30px;
+    padding-right: 10px;
+  }
+  .progressList li {
+    flex-direction: column;
+  }
+  .trialPanel .btn {
+    width: 100%;
+  }
+  .trialPanel .row.spread {
+    flex-direction: column-reverse;
+    align-items: start;
+  }
+}

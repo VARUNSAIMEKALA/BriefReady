@@ -2,7 +2,14 @@ import { it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "../../src/app/api/worker/route";
 import { create, init } from "../../src/lib/engine";
-const db = vi.hoisted(() => ({ from: vi.fn(), save: vi.fn(), load: vi.fn() }));
+const route = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../src/services/whatsapp", () => ({ routed: route }));
+const db = vi.hoisted(() => ({
+  rpc: vi.fn(async () => ({ data: 0 })),
+  from: vi.fn(),
+  save: vi.fn(),
+  load: vi.fn(),
+}));
 vi.mock("../../src/services/store", () => ({
   admin: () => db,
   env: { CRON_SECRET: "test" },
@@ -106,7 +113,11 @@ it("guards invalid timestamps and deduplicates replayed status/media events", as
     external_id: "wa-txt-1:in",
     payload: {
       pid: p.id,
-      message: { from: "sender", timestamp: "not-a-number", text: { body: "Hi" } },
+      message: {
+        from: "sender",
+        timestamp: "not-a-number",
+        text: { body: "Hi" },
+      },
     },
   };
   const makeQuery = (job: object) => {
@@ -132,4 +143,69 @@ it("guards invalid timestamps and deduplicates replayed status/media events", as
   db.from.mockReturnValue(makeQuery(textJob));
   await POST(req());
   expect(Number.isFinite(p.messages.at(-1)!.at)).toBe(true);
+  expect(p.messages.at(-1)!.invalidWindow).toBe(true);
+  const revoked = makeQuery({ ...textJob, external_id: "another" });
+  db.from.mockReturnValue(revoked);
+  route.mockResolvedValueOnce(false);
+  db.save.mockClear();
+  await POST(req());
+  expect(revoked.update).toHaveBeenCalledWith(
+    expect.objectContaining({ status: "cancelled", payload: {} }),
+  );
+  expect(db.save).not.toHaveBeenCalled();
+  expect(p.messages).toHaveLength(1);
 });
+it.each(["lost", "failure", "late status"])(
+  "rechecks job attempts and handles %s",
+  async (scenario) => {
+    const w = init(),
+      p = create(w, "Test", "Client");
+    p.messages.push({
+      id: "out",
+      channel: "WhatsApp",
+      text: "Hi",
+      out: true,
+      external: "remote",
+      delivery: "read",
+      at: 1,
+    });
+    const job = {
+      id: "job",
+      attempts: 1,
+      external_id: "remote:delivered",
+      payload: {
+        pid: p.id,
+        message: {
+          id: "remote",
+          status: "delivered",
+          recipient_id: "123456789",
+        },
+      },
+    };
+    const query = {
+      update: vi.fn().mockReturnThis(),
+      lt: vi.fn().mockReturnThis(),
+      lte: vi.fn().mockReturnThis(),
+      gte: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      select: vi.fn((fields: string) =>
+        fields !== "id"
+          ? query
+          : scenario === "failure"
+            ? { error: Error("unavailable") }
+            : { data: scenario === "lost" ? [] : [{}] },
+      ),
+      limit: () => ({ data: [job] }),
+    };
+    db.from.mockReturnValue(query);
+    db.load.mockResolvedValue(w);
+    expect((await POST(req())).status).toBe(scenario === "failure" ? 500 : 200);
+    expect(query.eq).toHaveBeenCalledWith("attempts", 1);
+    expect(query.lte).toHaveBeenCalledTimes(2);
+    if (scenario === "late status") {
+      expect(p.messages[0].delivery).toBe("read");
+      expect(db.save).toHaveBeenCalledOnce();
+    } else expect(db.load).not.toHaveBeenCalled();
+  },
+);

@@ -6,9 +6,16 @@ BriefReady turns a client request into reviewable scope, an estimate, editable d
 
 Use Node 24 and npm 11. From the repository root run `npm ci` and `npm run dev`. Open [localhost](http://localhost:3000). The install script copies the PDF reader, local OCR worker and English, Telugu and Hindi recognition data to ignored public assets.
 
+- [Try Demo](http://localhost:3000/demo) traces Juniper Café’s sample request to a project brief. Compare estimates with and without online ordering, download the draft or reset the demo. The demo uses local rules, needs no credentials and keeps choices in memory until you reset or leave.
 - [Organise a request](http://localhost:3000/#organise) runs in the browser without an account. Paste your request, review the checklist and evidence, edit the text and download it before leaving the page.
 - For persistent development accounts set `BR_LOCAL_AUTH=true` in a private `.env.local` and leave the Supabase URL empty. Restart the server. Register with an email and a new password. SQLite data is private to this installation. Google sign-in, email recovery, team access, messaging providers and review image storage need hosted configuration.
 - For hosted use follow [the configuration checklist](CONFIGURATION_CHECKLIST.md) and [deployment guide](DEPLOYMENT.md). Missing settings are identified in the application. There is no seeded workspace or public bypass.
+
+## Backend setup
+
+Use [the eight service checklists](CONFIGURATION_CHECKLIST.md) for hosted verification. Apply SQL migrations 001–004 in order on a new staging database. Existing installations need any missing migrations before running the worker. The [QA report](FINAL_QA_REPORT.md) separates local results from outstanding provider checks.
+
+AI processing starts disabled. The owner can opt in under Settings → Preferences after reviewing provider data terms. Use Clients to set a verified contact and Integrations to authorise individual Gmail threads and messages. WhatsApp requires an operator-approved route even in a sandbox. Review [communication controls](INTEGRATIONS.md) before connecting an account.
 
 ## First project
 

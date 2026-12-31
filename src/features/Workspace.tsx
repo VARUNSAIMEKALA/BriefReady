@@ -174,7 +174,7 @@ function Shell({ parts }: { parts: string[] }) {
     if (w && !w.profile.onboarded && route !== "onboarding")
       router.replace("/onboarding");
   }, [w, route, router]);
-  if (!w)
+  if (!w || error?.name === "AccessDenied")
     return (
       <main className="center paper stack">
         <Brand />
@@ -222,8 +222,7 @@ function Shell({ parts }: { parts: string[] }) {
     }
   };
   const pref = (key: "dark" | "collapsed") => {
-    const next =
-      (key === "dark" ? dark : collapsed) ? "no" : "yes";
+    const next = (key === "dark" ? dark : collapsed) ? "no" : "yes";
     try {
       localStorage.setItem("br-pref-" + key, next);
     } catch {

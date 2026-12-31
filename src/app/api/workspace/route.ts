@@ -100,7 +100,16 @@ export async function POST(req: NextRequest) {
         };
         if (client) {
           Object.assign(client, updated);
-          for (const x of w.projects) if (x.clientId === id) x.client = name;
+          for (const x of w.projects)
+            if (x.clientId === id) {
+              x.client = name;
+              if (updated.archived) delete x.followup;
+              if (
+                updated.archived ||
+                x.gmail?.email !== updated.email.toLowerCase()
+              )
+                delete x.gmail;
+            }
         } else w.clients.push(updated);
       } else if (op === "profile") {
         for (const [key, max] of Object.entries({
@@ -131,8 +140,39 @@ export async function POST(req: NextRequest) {
           !["INR", "USD", "EUR", "GBP"].includes(fields.currency)
         )
           throw new Failure("Unsupported currency");
-        if (["tokens", "usageDay", "requests"].some((k) => k in fields))
+        if (
+          Object.keys(fields).some(
+            (k) =>
+              ![
+                "name",
+                "role",
+                "photo",
+                "organisation",
+                "experience",
+                "skills",
+                "technologies",
+                "rate",
+                "day",
+                "team",
+                "currency",
+                "timezone",
+                "weekdays",
+                "language",
+                "workingHours",
+                "limit",
+                "followHours",
+                "onboarded",
+                "auto",
+                "ai",
+                "collapsed",
+                "dark",
+              ].includes(k),
+          )
+        )
           throw new Failure("Protected setting");
+        if ("ai" in fields && !["on", "off"].includes(fields.ai))
+          throw new Failure("Check AI consent");
+        if (fields.auto === "no") for (const p of w.projects) delete p.followup;
         w.profile = { ...w.profile, ...fields };
       } else if (op === "readAll") w.events.forEach((e) => (e.read = true));
       else if (op === "create") {
@@ -178,6 +218,21 @@ export async function POST(req: NextRequest) {
           if (
             !last?.sender ||
             last.id !== id ||
+            p.archived ||
+            fields.approved !== "yes" ||
+            fields.recipient !== last.sender ||
+            !w.clients.some(
+              (client) =>
+                client.id === p.clientId &&
+                !client.archived &&
+                (c.channel === "Gmail"
+                  ? client.email.toLowerCase() === last.sender &&
+                    p.gmail?.threads.includes(last.thread || "")
+                  : client.phone === last.sender &&
+                    !last.invalidWindow &&
+                    last.at <= Date.now() &&
+                    Date.now() - last.at < 86400000),
+            ) ||
             p.messages.some(
               (m) =>
                 m.out &&
@@ -216,7 +271,11 @@ export async function POST(req: NextRequest) {
                 await save(who.id, w);
                 return;
               } catch (err) {
-                if (err instanceof Failure && err.status === 409 && attempt < 2) {
+                if (
+                  err instanceof Failure &&
+                  err.status === 409 &&
+                  attempt < 2
+                ) {
                   w = await load(who.id, false, who.email, true);
                   continue;
                 }
@@ -225,7 +284,18 @@ export async function POST(req: NextRequest) {
             }
           };
           try {
-            const externalId = await deliver(who.id, p, c.channel, text);
+            const fresh = await load(who.id);
+            const currentProject = fresh.projects.find(
+              (item) => item.id === p.id,
+            );
+            if (fresh.rev !== w.rev || !currentProject)
+              throw new Failure("Conversation changed", 409);
+            const externalId = await deliver(
+              who.id,
+              currentProject,
+              c.channel,
+              text,
+            );
             await persistOutcome("Submitted", "Message submitted", externalId);
             saved = true;
           } catch {
@@ -400,10 +470,7 @@ export async function POST(req: NextRequest) {
             });
           record(w, p, "Restored draft v" + id);
         } else if (op === "generate" || op === "document") {
-          if (
-            name &&
-            !(DOCUMENT_KINDS as readonly string[]).includes(name)
-          )
+          if (name && !(DOCUMENT_KINDS as readonly string[]).includes(name))
             throw new Failure("Unsupported document type");
           p.rich = op === "generate" ? undefined : c.rich;
           if (
@@ -510,6 +577,8 @@ export async function POST(req: NextRequest) {
               pricing: p.pricing,
               currency: p.currency,
               draftOnly,
+              projectName: p.name,
+              clientName: p.client,
               token: who.id + "." + secret(),
               expires: Date.now() + 604800000,
               state: "Pending",
@@ -556,12 +625,17 @@ export async function POST(req: NextRequest) {
           p.mode = text;
           if (text !== "Assisted follow-up") delete p.followup;
           event("Mode · " + text);
-        } else if (op === "archive") p.archived = !p.archived;
-        else if (op === "seen") p.unread = false;
+        } else if (op === "archive") {
+          p.archived = !p.archived;
+          delete p.gmail;
+          delete p.followup;
+        } else if (op === "seen") p.unread = false;
         else throw new Failure("Invalid action");
       }
       if (!saved) await save(who.id, w);
     }
+    if (who.role !== "owner")
+      for (const project of w.projects) delete project.gmail;
     if (who.role === "viewer" || who.role === "member") {
       for (const project of w.projects)
         project.links.forEach((link, idx) => {
@@ -587,7 +661,13 @@ export async function POST(req: NextRequest) {
           env.GOOGLE_REDIRECT_URI &&
           env.INTEGRATION_ENCRYPTION_KEY
         ),
-        WhatsApp: !!(env.WHATSAPP_ACCESS_TOKEN && env.META_APP_SECRET),
+        WhatsApp: !!(
+          env.WHATSAPP_ACCESS_TOKEN &&
+          env.META_APP_SECRET &&
+          env.META_GRAPH_VERSION &&
+          env.WHATSAPP_PHONE_NUMBER_ID &&
+          env.WHATSAPP_VERIFY_TOKEN
+        ),
         Ollama: !!env.LOCAL_AI_URL,
         Transcription: !!env.LOCAL_TRANSCRIPTION_URL,
       },
