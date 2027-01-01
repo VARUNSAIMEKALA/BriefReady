@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
@@ -55,6 +55,28 @@ export function Auth({ route }: { route: string }) {
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [resending, setResending] = useState(false);
+  const [resetChecked, setResetChecked] = useState(!reset);
+  const [hasRecoverySession, setHasRecoverySession] = useState(false);
+
+  useEffect(() => {
+    if (!reset || !auth) return;
+    let active = true;
+    auth.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        setHasRecoverySession(Boolean(data.session));
+        setResetChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setHasRecoverySession(false);
+        setResetChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reset]);
 
   async function handleGoogle() {
     if (!auth) return;
@@ -98,11 +120,15 @@ export function Auth({ route }: { route: string }) {
       if (error) throw error;
       toast.success("Verification email sent. Check your inbox.");
     } catch (e) {
-      toast.error((e as Error).message || "Could not resend verification email.");
+      toast.error(
+        (e as Error).message || "Could not resend verification email.",
+      );
     } finally {
       setResending(false);
     }
   }
+
+  const missingRecovery = reset && auth && resetChecked && !hasRecoverySession;
 
   return (
     <main className="center stack paper">
@@ -127,6 +153,15 @@ export function Auth({ route }: { route: string }) {
           account.
         </p>
       )}
+      {missingRecovery && (
+        <div className="authAlert stack" role="alert">
+          <p>
+            No active password recovery session was found. Open the recovery
+            link from your email or request a new one.
+          </p>
+          <Link href="/forgot-password">Request a new recovery link →</Link>
+        </div>
+      )}
       {(login || sign) && (
         <>
           <GoogleButton
@@ -146,104 +181,112 @@ export function Auth({ route }: { route: string }) {
           </div>
         </>
       )}
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!auth) return;
-          const formData = values(e.currentTarget);
-          const submittedEmail = (formData.email ?? email).trim();
-          const password = formData.password || "";
-          setBusy(true);
-          try {
-            const { error } = login
-              ? await auth.auth.signInWithPassword({
-                  email: submittedEmail,
-                  password,
-                })
-              : sign
-                ? await auth.auth.signUp({
+      {!missingRecovery && (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!auth) return;
+            const formData = values(e.currentTarget);
+            const submittedEmail = (formData.email ?? email).trim();
+            const password = formData.password || "";
+            setBusy(true);
+            try {
+              const { error } = login
+                ? await auth.auth.signInWithPassword({
                     email: submittedEmail,
                     password,
-                    options: {
-                      emailRedirectTo:
-                        location.origin + "/auth/callback?next=/onboarding",
-                    },
                   })
-                : forgot
-                  ? await auth.auth.resetPasswordForEmail(submittedEmail, {
-                      redirectTo:
-                        location.origin + "/auth/callback?next=/reset-password",
+                : sign
+                  ? await auth.auth.signUp({
+                      email: submittedEmail,
+                      password,
+                      options: {
+                        emailRedirectTo:
+                          location.origin + "/auth/callback?next=/onboarding",
+                      },
                     })
-                  : await auth.auth.updateUser({ password });
-            if (error) throw error;
-            sessionStorage.removeItem("mode");
-            if (sign || forgot) {
-              toast.success("Check your email to continue.");
-            } else {
-              clearAuthCache();
-              try {
-                localStorage.setItem("br-account", crypto.randomUUID());
-              } catch {
-                // Ignore storage restrictions.
+                  : forgot
+                    ? await auth.auth.resetPasswordForEmail(submittedEmail, {
+                        redirectTo:
+                          location.origin +
+                          "/auth/callback?next=/reset-password",
+                      })
+                    : await auth.auth.updateUser({ password });
+              if (error) throw error;
+              sessionStorage.removeItem("mode");
+              if (sign || forgot) {
+                toast.success("Check your email to continue.");
+              } else {
+                clearAuthCache();
+                try {
+                  localStorage.setItem("br-account", crypto.randomUUID());
+                } catch {
+                  // Ignore storage restrictions.
+                }
+                location.assign(reset ? "/login" : "/dashboard");
               }
-              location.assign(reset ? "/login" : "/dashboard");
+            } catch (e) {
+              toast.error((e as Error).message);
+            } finally {
+              setBusy(false);
             }
-          } catch (e) {
-            toast.error((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {!reset && (
-          <label>
-            Email
-            <input
-              suppressHydrationWarning
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-        )}
-        {!forgot && (
-          <label>
-            Password
-            <div className="passwordField">
+          }}
+        >
+          {!reset && (
+            <div className="stack" style={{ gap: 4 }}>
+              <label htmlFor="auth-email">Email</label>
               <input
+                id="auth-email"
                 suppressHydrationWarning
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={login ? "current-password" : "new-password"}
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
-                minLength={8}
               />
-              <button
-                type="button"
-                className="passwordToggle"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((v) => !v)}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
             </div>
-          </label>
-        )}
-        <Button suppressHydrationWarning disabled={!auth || busy || googleBusy}>
-          {login
-            ? "Sign in"
-            : sign
-              ? "Sign up"
-              : forgot
-                ? "Send recovery link"
-                : "Update password"}
-        </Button>
-      </form>
+          )}
+          {!forgot && (
+            <div className="stack" style={{ gap: 4 }}>
+              <label htmlFor="auth-password">Password</label>
+              <div className="passwordField">
+                <input
+                  id="auth-password"
+                  suppressHydrationWarning
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={login ? "current-password" : "new-password"}
+                  required
+                  minLength={8}
+                />
+                <button
+                  type="button"
+                  className="passwordToggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+          )}
+          <Button
+            suppressHydrationWarning
+            disabled={!auth || busy || googleBusy}
+          >
+            {login
+              ? "Sign in"
+              : sign
+                ? "Sign up"
+                : forgot
+                  ? "Send recovery link"
+                  : "Update password"}
+          </Button>
+        </form>
+      )}
       {(login || sign) && auth && (
         <button
           type="button"

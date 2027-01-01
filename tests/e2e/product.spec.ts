@@ -35,7 +35,7 @@ test("demo lifecycle", async ({ page }) => {
   ).toHaveValue(/budget/);
   await click("Simulate client reply");
   await click("Import & analyse");
-  await click("1 scope changes ↗");
+  await click("1 scope change ↗");
   await click("Reject");
   await expect(page.getByText("No matching decisions.")).toBeVisible();
   await click("requirements");
@@ -45,7 +45,7 @@ test("demo lifecycle", async ({ page }) => {
   await click("estimation");
   await click("Open simulator ↗");
   await click("Save scenario");
-  await expect(page.getByText(/Scenario 1 ·/)).toBeVisible();
+  await expect(page.locator(".compareTable")).toContainText("Scenario 1");
   await click("documents");
   await click("Generate document");
   await expect(page.locator(".ProseMirror")).toContainText("Willow");
@@ -215,7 +215,7 @@ test("landing page connects client messages, source quotes and estimates", async
     .getByRole("slider", { name: /Additional development hours/ })
     .fill("24");
   for (const selector of ["#approval", "figure"]) {
-    await expect(page.locator(selector)).toContainText("₹52,800");
+    await expect(page.locator(selector)).toContainText("₹50,600");
     await expect(page.locator(selector)).toContainText("6 working days");
   }
 });

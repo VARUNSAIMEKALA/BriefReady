@@ -56,6 +56,8 @@ function Editor() {
     <>
       <div className="row spread">
         <select
+          id="document-type"
+          name="documentType"
           aria-label="Document type"
           value={name}
           onChange={(e) => set(e.target.value)}
@@ -84,8 +86,17 @@ function Editor() {
       <div className="card stack">
         <div className="row spread">
           <small>
-            Draft v{p.version} · {saved ? "Saved" : "Unsaved"} · {wordCount}{" "}
-            words · {charCount} chars
+            {!p.doc && !text.trim()
+              ? "No draft generated yet · click Generate document to begin."
+              : "Draft v" +
+                p.version +
+                " · " +
+                (saved ? "Saved" : "Unsaved") +
+                " · " +
+                wordCount +
+                " words · " +
+                charCount +
+                " chars"}
           </small>
           <button
             type="button"
@@ -312,7 +323,11 @@ export default function Delivery({ tab }: { tab: string }) {
         <div className="row spread">
           <div className="row">
             <Button onClick={() => act({ op: "tasks" })}>Generate tasks</Button>
-            <button type="button" onClick={() => set(!list)}>
+            <button
+              type="button"
+              className="plainBtn"
+              onClick={() => set(!list)}
+            >
               {list ? "Board" : "List"}
             </button>
           </div>
@@ -325,6 +340,8 @@ export default function Delivery({ tab }: { tab: string }) {
         </div>
         <div className="row">
           <input
+            id="task-search"
+            name="taskSearch"
             style={{ flex: 1, minWidth: 200 }}
             aria-label="Search tasks"
             placeholder="Search tasks or owner"
@@ -332,6 +349,8 @@ export default function Delivery({ tab }: { tab: string }) {
             onChange={(e) => setTerm(e.target.value)}
           />
           <select
+            id="task-stage-filter"
+            name="taskStageFilter"
             style={{ width: "auto" }}
             aria-label="Filter stage"
             value={stageFilter}

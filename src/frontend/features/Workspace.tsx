@@ -325,6 +325,20 @@ function Shell({ parts }: { parts: string[] }) {
       ]),
     ];
   }, [w, paletteOpen]);
+  const activeLabel =
+    links.find((l) => l[1] === route)?.[0] || humanLabel(route);
+  const activeTab = route === "projects" ? sub || "requirements" : route;
+  const activeProject =
+    id && route !== "settings"
+      ? w?.projects.find((x) => x.id === id)
+      : w?.projects[0];
+  useEffect(() => {
+    const title =
+      route === "projects" && id && id !== "new" && activeProject
+        ? activeProject.name + " · " + humanLabel(activeTab) + " — BriefReady"
+        : activeLabel + " — BriefReady";
+    document.title = title;
+  }, [route, id, activeTab, activeLabel, activeProject]);
   if (!w) {
     if (error) {
       return (
@@ -511,7 +525,8 @@ function Shell({ parts }: { parts: string[] }) {
       ) : (
         <Link href="/projects/new">Create your first project ↗</Link>
       );
-    if (tab === "inbox" || tab === "conversations") return <Conversation />;
+    if (tab === "inbox" || tab === "conversations")
+      return <Conversation embedded={route === "projects"} />;
     if (tab === "assistant") return <Assistant />;
     if (tab === "requirements" || tab === "scope")
       return <Requirements scope={tab === "scope"} />;
@@ -676,8 +691,12 @@ function Shell({ parts }: { parts: string[] }) {
                   {activeProjects.length}
                 </span>
                 <span>
-                  Tasks <strong>{summaryStats.doneTasks}</strong> /{" "}
-                  {summaryStats.totalTasks} done
+                  Tasks{" "}
+                  <strong>
+                    {summaryStats.totalTasks
+                      ? summaryStats.doneTasks + " / " + summaryStats.totalTasks + " done"
+                      : "None yet"}
+                  </strong>
                 </span>
                 <span>
                   Pending approvals{" "}
@@ -690,6 +709,8 @@ function Shell({ parts }: { parts: string[] }) {
                 <div className="row spread">
                   <h1>{p.name}</h1>
                   <select
+                    id="switch-project"
+                    name="switchProject"
                     aria-label="Switch project"
                     value={p.id}
                     onChange={(e) =>
@@ -727,6 +748,8 @@ function Shell({ parts }: { parts: string[] }) {
         </div>
         <dialog ref={palette} onClose={() => setPaletteOpen(false)}>
           <input
+            id="command-palette-search"
+            name="commandPaletteSearch"
             aria-label="Search workspace"
             placeholder="Search projects, messages and tools"
             value={term}

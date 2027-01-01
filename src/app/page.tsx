@@ -89,7 +89,7 @@ function Navigation() {
   );
 }
 
-const baseHours = 24;
+const baseHours = 22;
 function ProjectPreview({ hours }: { hours: number }) {
   const price = estimate(baseHours + hours, defaults);
   return (
@@ -207,9 +207,11 @@ function RequestLab() {
           Pick a sample or try a fictional request. BriefReady checks the text
           in your browser using local rules.
         </p>
-        <label>
+        <label htmlFor="lab-sample-project">
           Sample project
           <select
+            id="lab-sample-project"
+            name="sampleProject"
             suppressHydrationWarning
             onChange={(e) => {
               const message = examples[Number(e.target.value)][2];
@@ -225,6 +227,8 @@ function RequestLab() {
           </select>
         </label>
         <textarea
+          id="lab-sample-requirement"
+          name="sampleRequirement"
           suppressHydrationWarning
           aria-label="Sample requirement"
           value={input}
@@ -329,7 +333,7 @@ export default function Landing() {
               <Sparkles size={18} /> AI-assisted project briefs
             </div>
             <h1>
-              Turn client chats
+              Turn client chats{" "}
               <br />
               into{" "}
               <em>
@@ -407,6 +411,8 @@ export default function Landing() {
             <label>
               Additional development hours <b>{hours} h</b>
               <input
+                id="hero-extra-hours"
+                name="extraHours"
                 suppressHydrationWarning
                 type="range"
                 min="0"

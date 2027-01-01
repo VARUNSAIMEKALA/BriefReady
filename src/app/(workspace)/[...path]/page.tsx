@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect, notFound } from "next/navigation";
 
 const VALID_ROUTES = new Set([
@@ -17,6 +18,34 @@ const VALID_ROUTES = new Set([
   "integrations",
   "settings",
 ]);
+
+const TITLES: Record<string, string> = {
+  onboarding: "Onboarding",
+  dashboard: "Overview",
+  projects: "Projects",
+  inbox: "Inbox",
+  clients: "Clients",
+  assistant: "AI Assistant",
+  simulator: "Project Simulator",
+  analytics: "Analytics",
+  documents: "Documents",
+  approvals: "Approvals",
+  tasks: "Tasks",
+  notifications: "Notifications",
+  automations: "Automations",
+  integrations: "Integrations",
+  settings: "Settings",
+};
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ path: string[] }>;
+}): Promise<Metadata> {
+  const { path } = await params;
+  const label = TITLES[path[0] || ""];
+  return { title: label ? label + " — BriefReady" : "BriefReady" };
+}
 
 export default async function Page({
   params,

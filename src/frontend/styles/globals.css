@@ -269,10 +269,10 @@ details:last-of-type {
   inset: 0 auto 0 0;
   background: var(--midnight-navy);
   color: var(--palace-ivory);
-  padding: 26px 16px;
+  padding: 20px 14px;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
+  overflow: hidden;
   z-index: 6;
 }
 .shell .brand {
@@ -309,12 +309,16 @@ details:last-of-type {
   background: var(--folio-blue);
 }
 .shell aside nav {
-  margin-bottom: 32px;
+  margin-bottom: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 .user {
   margin-top: auto;
   border-top: 1px solid var(--folio-blue);
-  padding-top: 20px;
+  padding-top: 14px;
+  flex-shrink: 0;
 }
 .user b {
   display: grid;
@@ -441,14 +445,47 @@ details:last-of-type {
 .item > * {
   min-width: 0;
 }
+.item > div:first-child,
+.item > span:first-child,
+.item > a:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .item small {
   font-weight: 400;
   margin-top: 4px;
 }
 .clip {
+  display: block;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.cardHead h2 {
+  min-width: 0;
+}
+.threadItem {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+}
+.threadItem:hover {
+  border-color: var(--line);
+}
+.threadItem.chosen {
+  padding: 10px 12px;
+  border-color: var(--gold);
 }
 .item progress {
   display: block;
@@ -464,6 +501,8 @@ details:last-of-type {
   padding: 4px 9px;
   border-radius: 5px;
   width: fit-content;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tabs {
   gap: 18px;
@@ -559,6 +598,16 @@ details:last-of-type {
   flex: 1;
   min-height: 180px;
 }
+@media (min-width: 1200px) {
+  .board {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .board .lane {
+    min-width: 0;
+  }
+}
 .lane .card {
   padding: 12px;
 }
@@ -586,7 +635,7 @@ dialog a {
   overflow-wrap: anywhere;
 }
 .shell label {
-  text-transform: capitalize;
+  text-transform: none;
 }
 .shell label input,
 .shell label select {
@@ -645,6 +694,15 @@ dialog a {
   }
 }
 @media (max-width: 850px) {
+  .shell aside {
+    padding: 16px 12px;
+  }
+  .shell aside nav small {
+    margin: 12px 10px 4px;
+  }
+  .shell aside nav a {
+    padding: 7px 10px;
+  }
   .work {
     margin: 0;
   }
@@ -989,18 +1047,25 @@ dialog a {
 }
 .summaryGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .summaryGrid > div {
-  padding: 8px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
+  min-width: 0;
 }
 .summaryGrid strong {
   display: block;
   font-size: 16px;
+}
+.summaryGrid small {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dateGroup {
   display: flex;
@@ -1234,4 +1299,54 @@ html[data-theme="dark"] [data-sonner-toaster] [data-sonner-toast][data-styled="t
 .dark .demoGuide span.stepNum {
   background: var(--gold);
   color: var(--midnight-navy);
+}
+.dirRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+.dirRow > a:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dirAction {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.metricBarRow {
+  display: grid;
+  gap: 4px;
+}
+.metricBarTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.metricBarFill {
+  height: 100%;
+  background: var(--gold);
+  border-radius: 999px;
+}
+.dark .metricBarFill {
+  background: var(--gold);
+}
+.plainBtn {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.plainBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }

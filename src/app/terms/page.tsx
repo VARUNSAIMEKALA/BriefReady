@@ -1,4 +1,9 @@
-import { Legal } from "@/frontend/features/Auth";
-export default function TermsPage() {
+import { Legal } from "@/frontend/features/Public";
+
+export const metadata = {
+  title: "Terms of use — BriefReady",
+};
+
+export default function Page() {
   return <Legal route="terms" />;
 }

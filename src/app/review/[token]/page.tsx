@@ -1,4 +1,9 @@
 import { Portal } from "@/frontend/features/Public";
+
+export const metadata = {
+  title: "Client Review — BriefReady",
+};
+
 export default async function ReviewPage({
   params,
 }: {

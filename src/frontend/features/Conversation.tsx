@@ -270,6 +270,8 @@ export function Requirements({ scope }: { scope: boolean }) {
         </details>
       )}
       <input
+        id="requirements-search"
+        name="requirementsSearch"
         aria-label="Search requirements"
         placeholder="Search requirements, quotes or categories"
         value={term}
@@ -342,8 +344,10 @@ export function Requirements({ scope }: { scope: boolean }) {
 
 function Questions({
   onUse,
+  inInbox = false,
 }: {
   onUse?: (questionText: string) => void;
+  inInbox?: boolean;
 }) {
   const { p, act } = useWork();
   const active = openQuestions(p);
@@ -384,7 +388,9 @@ function Questions({
           </div>
         ))
       )}
-      <Link href={"/inbox/" + p.id}>Review reply in inbox ↗</Link>
+      {!inInbox && (
+        <Link href={"/inbox/" + p.id}>Review reply in inbox ↗</Link>
+      )}
     </div>
   );
 }
@@ -405,7 +411,7 @@ function dayHeading(ts: number) {
   });
 }
 
-export function Conversation() {
+export function Conversation({ embedded = false }: { embedded?: boolean }) {
   const { w, p, act, busy } = useWork(),
     [filter, set] = useState("All"),
     [term, search] = useState(""),
@@ -444,11 +450,18 @@ export function Conversation() {
   const left = (
     <div className="stack">
       <input
+        id="inbox-search"
+        name="inboxSearch"
         aria-label="Search messages"
         placeholder="Search messages"
         onChange={(e) => search(e.target.value.toLowerCase())}
       />
-      <select aria-label="Channel" onChange={(e) => set(e.target.value)}>
+      <select
+        id="inbox-channel"
+        name="inboxChannel"
+        aria-label="Channel"
+        onChange={(e) => set(e.target.value)}
+      >
         {[
           "All",
           "Unread",
@@ -477,12 +490,12 @@ export function Conversation() {
         )
         .map((x) => (
           <Link
-            className={x === p ? "chosen" : ""}
+            className={"threadItem " + (x === p ? "chosen" : "")}
             key={x.id}
             href={"/inbox/" + x.id}
           >
-            <span className="row spread">
-              <span>
+            <span className="row spread" style={{ flexWrap: "nowrap" }}>
+              <span className="clip">
                 {x.unread ? (
                   <span className="unreadDot" aria-label="Unread">
                     •{" "}
@@ -492,7 +505,9 @@ export function Conversation() {
               </span>
               <span className="badge">{x.messages.length}</span>
             </span>
-            <small className="clip">{x.messages.at(-1)?.text}</small>
+            <small className="clip">
+              {x.messages.at(-1)?.text || "No messages yet"}
+            </small>
           </Link>
         ))}
     </div>
@@ -602,12 +617,16 @@ export function Conversation() {
         </button>
       )}
       <textarea
+        id="inbox-message"
+        name="inboxMessage"
         aria-label="Message"
         value={input}
         onChange={(e) => write(e.target.value)}
         placeholder={out ? "Draft a reply" : "Paste a client message…"}
       />
       <select
+        id="inbox-source"
+        name="inboxSource"
         aria-label="Message source"
         value={channel}
         onChange={(e) => source(e.target.value as typeof channel)}
@@ -722,7 +741,10 @@ export function Conversation() {
         </div>
       </div>
       <Link href={path(p, "scope")}>
-        {current(p).filter((r) => r.change).length} scope changes ↗
+        {(() => {
+          const count = current(p).filter((r) => r.change).length;
+          return count + " scope " + (count === 1 ? "change" : "changes") + " ↗";
+        })()}
       </Link>
       <Link href={path(p)}>Review requirements ↗</Link>
       {current(p).map((x) => (
@@ -742,12 +764,12 @@ export function Conversation() {
           </small>
         </button>
       ))}
-      <Questions onUse={useQuestion} />
+      <Questions onUse={useQuestion} inInbox />
     </div>
   );
   return (
     <>
-      <h1>Inbox</h1>
+      {embedded ? <h2>Conversations</h2> : <h1>Inbox</h1>}
       <div className="panels">
         <Group orientation="horizontal">
           {[left, center, right].map((x, i) => (
@@ -825,25 +847,52 @@ function PanelPart({ i, children }: { i: number; children: React.ReactNode }) {
 
 export function Assistant() {
   const { p } = useWork(),
-    [term, set] = useState("payments");
+    [term, set] = useState("");
+  const trimmed = term.trim();
+  const asksMissing = /missing|clarif/i.test(trimmed);
   const keywords =
-    term
+    trimmed
       .toLowerCase()
       .match(/[a-z]{4,}/g)
       ?.map((x) => x.replace(/s$/, "")) || [];
-  const matches = p.messages.filter((m) =>
-    keywords.some((k) => m.text.toLowerCase().includes(k)),
-  );
+  const matches = trimmed
+    ? p.messages.filter((m) =>
+        keywords.some((k) => m.text.toLowerCase().includes(k)),
+      )
+    : p.messages.slice(-5).reverse();
+  const openQs = openQuestions(p);
   return (
     <div className="card stack">
       <h2>Project memory</h2>
       <small>Local evidence search · {p.name}</small>
       <input
+        id="assistant-search"
+        name="assistantSearch"
         aria-label="Ask about this project"
+        placeholder="Search messages or ask about missing details…"
         value={term}
         onChange={(e) => set(e.target.value)}
       />
-      {/missing|clarif/i.test(term) && <Questions />}
+      <div className="actions">
+        {["Menu", "Deadline", "Ordering", "Missing details"].map((chip) => (
+          <button
+            type="button"
+            key={chip}
+            onClick={() => set(chip)}
+          >
+            {chip}
+          </button>
+        ))}
+        {trimmed && (
+          <button type="button" onClick={() => set("")}>
+            Clear
+          </button>
+        )}
+      </div>
+      {asksMissing && <Questions />}
+      {!trimmed && (
+        <small>Showing recent messages from {p.name}:</small>
+      )}
       {matches.map((m) => (
         <Link
           className="bubble"
@@ -856,7 +905,9 @@ export function Assistant() {
           </small>
         </Link>
       ))}
-      {!matches.length && "No matching messages."}
+      {!matches.length && !(asksMissing && openQs.length > 0) && (
+        <p className="emptyNote">No matching messages for “{trimmed}”.</p>
+      )}
     </div>
   );
 }

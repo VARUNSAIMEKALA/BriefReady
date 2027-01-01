@@ -298,7 +298,9 @@ function PricingView({ simulation }: { simulation: boolean }) {
     <>
       <div className="row spread">
         <h2>{simulation ? "What if?" : "Estimate"}</h2>
-        <Link href={"/simulator/" + p.id}>Open simulator ↗</Link>
+        {!simulation && (
+          <Link href={"/simulator/" + p.id}>Open simulator ↗</Link>
+        )}
       </div>
       <div className="columns">
         <div className="card stack">
@@ -518,12 +520,6 @@ function PricingView({ simulation }: { simulation: boolean }) {
                     </tbody>
                   </table>
                 </div>
-                {p.scenarios.map((s, idx) => (
-                  <small key={s.name + idx}>
-                    {s.name} · {fmt(estimate(s.hours, s.pricing).total)} /{" "}
-                    {estimate(s.hours, s.pricing).days} days
-                  </small>
-                ))}
               </>
             )}
             <Link href={path(p, "documents")}>Prepare project brief ↗</Link>
