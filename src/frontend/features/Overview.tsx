@@ -144,6 +144,28 @@ export function Overview({ analytics }: { analytics: boolean }) {
               <FileText size={15} aria-hidden="true" /> Documents
             </Link>
           </div>
+          {w.demo && !analytics && (() => {
+            const sample =
+              list.find((x) => x.name.includes("Juniper")) || list[0];
+            if (!sample) return null;
+            return (
+              <div className="demoGuide" aria-label="Demo walkthrough">
+                <strong>60-second demo · {sample.name}</strong>
+                <Link href={path(sample)}>
+                  <span className="stepNum">1</span> Inspect evidence
+                </Link>
+                <Link href={"/inbox/" + sample.id}>
+                  <span className="stepNum">2</span> Simulate client reply
+                </Link>
+                <Link href={"/simulator/" + sample.id}>
+                  <span className="stepNum">3</span> Estimate scope change
+                </Link>
+                <Link href={path(sample, "approvals")}>
+                  <span className="stepNum">4</span> Share & approve
+                </Link>
+              </div>
+            );
+          })()}
           <div className="metrics">
             {[Folder, Mail, Clock, Stamp, GitBranch, Wallet].map((Icon, i) => (
               <Link
@@ -782,15 +804,13 @@ export function Profile({
             <button
               type="button"
               onClick={() => {
-                if (
-                  confirm(
-                    "Permanently delete your account and all workspace records?",
-                  )
-                )
-                  void act({ op: "delete" });
+                const msg = w.demo
+                  ? "End your demo session and clear local sample data?"
+                  : "Permanently delete your account and all workspace records?";
+                if (confirm(msg)) void act({ op: "delete" });
               }}
             >
-              Delete account
+              {w.demo ? "End demo session" : "Delete account"}
             </button>
           </div>
         </div>
@@ -930,12 +950,17 @@ export function Operations({ route }: { route: string }) {
             <div className="item" key={key}>
               {key}
               <small>
-                {v
-                  ? "Configured · " +
-                    (w.demo ? "disabled in demo" : "ready to verify")
-                  : ["Calendar", "GitHub"].includes(key)
-                    ? "Planned"
-                    : "Configuration required"}
+                {["Calendar", "GitHub"].includes(key)
+                  ? "Planned"
+                  : w.demo
+                    ? ["Gmail", "WhatsApp"].includes(key)
+                      ? "Demo simulator available in Inbox"
+                      : key === "Gemini"
+                        ? "Local rules active in demo"
+                        : "Available on signed-in workspaces"
+                    : v
+                      ? "Configured · ready to verify"
+                      : "Configuration required"}
               </small>
             </div>
           ))}
@@ -949,22 +974,20 @@ export function Operations({ route }: { route: string }) {
             Status:{" "}
             <strong>
               {w.demo
-                ? "Demo mode (simulated replies in Inbox)"
+                ? "Demo simulator ready"
                 : w.providers.WhatsApp
                   ? "Configured · webhook signature verified"
                   : "Configuration required"}
             </strong>
           </p>
           <small>
-            Requires Meta WhatsApp Business API credentials
-            (WHATSAPP_ACCESS_TOKEN, META_APP_SECRET, WHATSAPP_PHONE_NUMBER_ID)
-            and a verified HTTPS webhook endpoint. Free-form replies are
-            restricted to Meta’s 24-hour customer window; approved templates are
-            required afterwards.
+            {w.demo
+              ? "Try incoming WhatsApp messages and simulated replies safely inside the Inbox without connecting a phone number."
+              : "Requires Meta WhatsApp Business API credentials (WHATSAPP_ACCESS_TOKEN, META_APP_SECRET, WHATSAPP_PHONE_NUMBER_ID) and a verified HTTPS webhook endpoint. Free-form replies are restricted to Meta’s 24-hour customer window; approved templates are required afterwards."}
           </small>
         </div>
         {!w.demo && <Gmail />}
-        <JobsQueue />
+        {!w.demo && <JobsQueue />}
       </>
     );
   return (

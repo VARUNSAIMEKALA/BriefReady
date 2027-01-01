@@ -37,6 +37,7 @@ import { Brand } from "@/frontend/components/Brand";
 import { Breadcrumbs, Crumb } from "@/frontend/components/Breadcrumbs";
 import { OfflineBanner } from "@/frontend/components/OfflineBanner";
 import { ProfileMenu } from "@/frontend/components/ProfileMenu";
+import { WorkspaceSkeleton } from "@/frontend/components/WorkspaceSkeleton";
 import { Button } from "@/frontend/components/ui/button";
 import {
   api,
@@ -166,18 +167,27 @@ function applyOptimistic(w: Data, pid: string | undefined, input: Input): Data {
   }
   return w;
 }
-export default function Workspace({ parts }: { parts: string[] }) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 10000,
-            refetchOnWindowFocus: false,
-          },
+let sharedQueryClient: QueryClient | undefined;
+function getQueryClient() {
+  if (!sharedQueryClient) {
+    sharedQueryClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          staleTime: 60000,
+          gcTime: 10 * 60 * 1000,
+          refetchOnWindowFocus: false,
+          refetchOnMount: false,
         },
-      }),
-  );
+      },
+    });
+  }
+  return sharedQueryClient;
+}
+export function resetWorkspaceCache() {
+  sharedQueryClient?.clear();
+}
+export default function Workspace({ parts }: { parts: string[] }) {
+  const [client] = useState(() => getQueryClient());
   return (
     <QueryClientProvider client={client}>
       <Shell parts={parts} />
@@ -198,6 +208,7 @@ function Shell({ parts }: { parts: string[] }) {
     queryFn: async () => {
       if (raw === "demo") sessionStorage.setItem("mode", "demo");
       const cached = query.getQueryData<Data>(["workspace"]);
+      if (raw === "demo" && cached?.demo) return cached;
       if (cached) {
         const res = await api<Data | { unchanged: true }>({
           op: "read",
@@ -209,7 +220,8 @@ function Shell({ parts }: { parts: string[] }) {
       return api<Data>({ op: raw === "demo" ? "demo" : "read" });
     },
     retry: false,
-    refetchInterval: 15000,
+    refetchInterval: (q) => (q.state.data?.demo ? false : 30000),
+    refetchIntervalInBackground: false,
   });
   const [pending, setPending] = useState(0),
     [term, search] = useState(""),
@@ -246,12 +258,13 @@ function Shell({ parts }: { parts: string[] }) {
     const onStorage = (e: StorageEvent) => {
       if (e.key === "br-account") {
         clearAuthCache();
+        query.clear();
         void refetch();
       }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [refetch]);
+  }, [query, refetch]);
   useEffect(() => {
     if (w && inflightRef.current === 0) revRef.current = w.rev;
   }, [w]);
@@ -264,10 +277,10 @@ function Shell({ parts }: { parts: string[] }) {
       void import("./Delivery");
     };
     if (typeof requestIdleCallback === "function") {
-      const rid = requestIdleCallback(warm);
+      const rid = requestIdleCallback(warm, { timeout: 200 });
       return () => cancelIdleCallback(rid);
     }
-    const tid = setTimeout(warm, 300);
+    const tid = setTimeout(warm, 50);
     return () => clearTimeout(tid);
   }, [w]);
   useEffect(() => {
@@ -283,21 +296,24 @@ function Shell({ parts }: { parts: string[] }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+  const isDemo = w?.demo;
   useEffect(() => {
-    if (!w || w.demo || !auth) return;
+    if (isDemo === undefined || isDemo || !auth) return;
     const db = auth,
       channel = db
         .channel("workspace")
         .on(
           "postgres_changes",
           { schema: "public", table: "workspaces", event: "UPDATE" },
-          () => refetch(),
+          () => {
+            void refetch();
+          },
         )
         .subscribe();
     return () => {
-      db.removeChannel(channel);
+      void db.removeChannel(channel);
     };
-  }, [w?.demo, refetch, w?.rev, w]);
+  }, [isDemo, refetch]);
   const all = useMemo(() => {
     if (!w || !paletteOpen) return [];
     return [
@@ -309,26 +325,24 @@ function Shell({ parts }: { parts: string[] }) {
       ]),
     ];
   }, [w, paletteOpen]);
-  if (!w)
-    return (
-      <main className="center paper stack">
-        <Brand />
-        {error ? (
-          <>
-            <p role="alert">{error.message}</p>
-            <div className="row">
-              <Link href="/login">Sign in</Link>
-              <Link href="/demo">Explore demo</Link>
-              <button type="button" onClick={() => refetch()}>
-                Retry
-              </button>
-            </div>
-          </>
-        ) : (
-          <p role="status">Opening workspace…</p>
-        )}
-      </main>
-    );
+  if (!w) {
+    if (error) {
+      return (
+        <main className="center paper stack">
+          <Brand />
+          <p role="alert">{error.message}</p>
+          <div className="row">
+            <Link href="/login">Sign in</Link>
+            <Link href="/demo">Explore demo</Link>
+            <button type="button" onClick={() => refetch()}>
+              Retry
+            </button>
+          </div>
+        </main>
+      );
+    }
+    return <WorkspaceSkeleton />;
+  }
   const p =
     id && route !== "settings"
       ? w.projects.find((x) => x.id === id)
@@ -363,6 +377,7 @@ function Shell({ parts }: { parts: string[] }) {
         });
         if (!data) {
           clearAuthCache();
+          query.clear();
           await auth?.auth.signOut();
           router.replace("/");
           return undefined;
@@ -405,12 +420,14 @@ function Shell({ parts }: { parts: string[] }) {
   };
   const signOut = async () => {
     clearAuthCache();
+    query.clear();
     try {
       localStorage.setItem("br-account", crypto.randomUUID());
     } catch {
       // Ignore storage restrictions.
     }
     if (w.demo) {
+      sessionStorage.removeItem("mode");
       await fetch("/api/logout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

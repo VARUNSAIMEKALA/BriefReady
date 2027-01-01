@@ -13,7 +13,7 @@ import { z } from "zod";
 import { init, safeHttpsUrl, Workspace } from "@/shared/engine";
 import { env } from "../config/env";
 import { Failure, check, fail, jsonBody, ok } from "../http/response";
-import { hash, identity as resolveIdentity, safeEqual, secret } from "../http/auth";
+import { hash, identity as resolveIdentity, safeEqual, secret, type AuthUser } from "../http/auth";
 
 export { env, hash, secret, safeEqual, Failure, check, ok, fail, jsonBody };
 
@@ -39,11 +39,29 @@ const demoCache = new Map<
   string,
   { mtimeMs: number; size: number; rev: number; raw: string }
 >();
+const authCache = new Map<string, { user: AuthUser; expMs: number }>();
+const supabaseCache = new Map<string, { rev: number; checkedAt: number }>();
+
+function jwtExpiryMs(jwt: string) {
+  try {
+    const part = jwt.split(".")[1];
+    if (!part) return 0;
+    const payload = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    return typeof payload.exp === "number" ? payload.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export async function identity(req: NextRequest, start = false) {
   return resolveIdentity(
     req,
     async (jwt) => {
+      const cacheKey = hash(jwt);
+      const now = Date.now();
+      const cached = authCache.get(cacheKey);
+      if (cached && cached.expMs > now) return cached.user;
+      if (cached) authCache.delete(cacheKey);
       const { data } = await admin().auth.getUser(jwt);
       const user = data.user;
       if (!user) return undefined;
@@ -58,13 +76,21 @@ export async function identity(req: NextRequest, start = false) {
       const avatar = safeHttpsUrl(meta.avatar_url || meta.picture);
       const provider =
         typeof appMeta.provider === "string" ? appMeta.provider : "email";
-      return {
+      const resolved: AuthUser = {
         id: user.id,
         email: user.email || "",
         name,
         avatar,
         provider,
       };
+      const jwtExp = jwtExpiryMs(jwt);
+      const ttl = jwtExp > now ? Math.min(jwtExp, now + 60000) : now + 30000;
+      if (authCache.size > 500) {
+        const firstKey = authCache.keys().next().value;
+        if (firstKey) authCache.delete(firstKey);
+      }
+      authCache.set(cacheKey, { user: resolved, expMs: ttl });
+      return resolved;
     },
     start,
   );
@@ -98,12 +124,16 @@ export async function unchanged(id: string, rev: number) {
     }
   }
   if (!z.uuid().safeParse(id).success) return false;
+  const cached = supabaseCache.get(id);
+  const now = Date.now();
+  if (cached && cached.rev === rev && now - cached.checkedAt < 5000) return true;
   const { data, error } = await admin()
     .from("workspaces")
     .select("rev")
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
+  if (data && cached && cached.rev === data.rev) cached.checkedAt = now;
   return data?.rev === rev;
 }
 
@@ -147,7 +177,10 @@ export async function load(
       .eq("id", id)
       .maybeSingle();
     if (error) throw error;
-    if (data) return data.data;
+    if (data) {
+      supabaseCache.set(id, { rev: data.data.rev, checkedAt: Date.now() });
+      return data.data;
+    }
   }
   if (!create) throw new Failure("Not found", 404);
   const w = init(id.length === 64);
@@ -230,6 +263,10 @@ export async function save(id: string, w: Workspace) {
     ).select("rev");
     if (error) throw error;
     if (!data?.length) throw conflict;
+    supabaseCache.set(id, {
+      rev: nextRev,
+      checkedAt: Date.now(),
+    });
   }
   w.rev = nextRev;
 }
@@ -239,6 +276,10 @@ export async function remove(id: string, w: Workspace) {
     demoCache.delete(id);
     await unlink(dir + id);
   } else {
+    supabaseCache.delete(id);
+    for (const [k, v] of authCache) {
+      if (v.user.id === id) authCache.delete(k);
+    }
     const files = w.projects.flatMap((p) =>
       p.links.flatMap((l) => (l.asset ? [l.asset] : [])),
     );

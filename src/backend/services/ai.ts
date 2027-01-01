@@ -55,10 +55,11 @@ export async function analyse(w: Workspace, p: Project, text: string) {
     w.profile.tokens = String(beforeTokens + usage);
     try {
       const google = Boolean(env.GEMINI_API_KEY);
+      const geminiModel = env.GEMINI_MODEL || "gemini-2.5-flash";
       const res = await fetch(
         google
           ? "https://generativelanguage.googleapis.com/v1beta/models/" +
-              encodeURIComponent(env.GEMINI_MODEL || "gemini-2.5-flash") +
+              encodeURIComponent(geminiModel) +
               ":generateContent"
           : ollamaBase + "/api/generate",
         {
@@ -75,6 +76,9 @@ export async function analyse(w: Workspace, p: Project, text: string) {
                   generationConfig: {
                     responseMimeType: "application/json",
                     maxOutputTokens: 8192,
+                    ...(/^gemini-2\.5-flash/i.test(geminiModel)
+                      ? { thinkingConfig: { thinkingBudget: 0 } }
+                      : {}),
                   },
                 }
               : {
