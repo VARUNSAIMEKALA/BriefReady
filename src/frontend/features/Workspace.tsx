@@ -31,14 +31,29 @@ import {
   Workflow,
   Plug,
   Settings,
-  LogOut,
   Maximize,
 } from "lucide-react";
 import { Brand } from "@/frontend/components/Brand";
+import { Breadcrumbs, Crumb } from "@/frontend/components/Breadcrumbs";
+import { OfflineBanner } from "@/frontend/components/OfflineBanner";
+import { ProfileMenu } from "@/frontend/components/ProfileMenu";
 import { Button } from "@/frontend/components/ui/button";
-import { api, auth, Action, Context, Data, path } from "@/frontend/lib/client";
+import {
+  api,
+  auth,
+  clearAuthCache,
+  Action,
+  Context,
+  Data,
+  path,
+} from "@/frontend/lib/client";
 import { Input } from "@/shared/commands";
-import { review } from "@/shared/engine";
+import {
+  humanLabel,
+  review,
+  safeHttpsUrl,
+  shortcutHint,
+} from "@/shared/engine";
 import {
   Overview,
   Directory,
@@ -89,6 +104,17 @@ const tabs = [
   "tasks",
   "approvals",
 ];
+function readLocalPref(key: string): boolean | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const val = localStorage.getItem(key);
+    if (val === "yes") return true;
+    if (val === "no") return false;
+  } catch {
+    // Ignore storage restrictions.
+  }
+  return undefined;
+}
 function applyOptimistic(w: Data, pid: string | undefined, input: Input): Data {
   const op = input.op;
   if (op === "profile" && input.fields) {
@@ -97,10 +123,7 @@ function applyOptimistic(w: Data, pid: string | undefined, input: Input): Data {
   if (op === "readAll") {
     return { ...w, events: w.events.map((e) => ({ ...e, read: true })) };
   }
-  if (
-    pid &&
-    ["seen", "archive", "mode", "task", "review"].includes(op)
-  ) {
+  if (pid && ["seen", "archive", "mode", "task", "review"].includes(op)) {
     return {
       ...w,
       projects: w.projects.map((proj) => {
@@ -191,6 +214,12 @@ function Shell({ parts }: { parts: string[] }) {
   const [pending, setPending] = useState(0),
     [term, search] = useState(""),
     [paletteOpen, setPaletteOpen] = useState(false),
+    [localDark, setLocalDark] = useState<boolean | undefined>(() =>
+      readLocalPref("br-pref-dark"),
+    ),
+    [localCollapsed, setLocalCollapsed] = useState<boolean | undefined>(() =>
+      readLocalPref("br-pref-collapsed"),
+    ),
     { drawer, focus } = useLayout();
   const busy = pending > 0;
   const palette = useRef<HTMLDialogElement>(null);
@@ -198,6 +227,31 @@ function Shell({ parts }: { parts: string[] }) {
   const inflightRef = useRef(0);
   const revRef = useRef(0);
   const warmedRef = useRef(false);
+  const dark =
+    w?.profile.dark === "yes"
+      ? true
+      : w?.profile.dark === "no"
+        ? false
+        : Boolean(localDark);
+  const collapsed =
+    w?.profile.collapsed === "yes"
+      ? true
+      : w?.profile.collapsed === "no"
+        ? false
+        : Boolean(localCollapsed);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "br-account") {
+        clearAuthCache();
+        void refetch();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [refetch]);
   useEffect(() => {
     if (w && inflightRef.current === 0) revRef.current = w.rev;
   }, [w]);
@@ -210,15 +264,15 @@ function Shell({ parts }: { parts: string[] }) {
       void import("./Delivery");
     };
     if (typeof requestIdleCallback === "function") {
-      const id = requestIdleCallback(warm);
-      return () => cancelIdleCallback(id);
+      const rid = requestIdleCallback(warm);
+      return () => cancelIdleCallback(rid);
     }
-    const id = setTimeout(warm, 300);
-    return () => clearTimeout(id);
+    const tid = setTimeout(warm, 300);
+    return () => clearTimeout(tid);
   }, [w]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen(true);
         palette.current?.showModal();
@@ -261,10 +315,14 @@ function Shell({ parts }: { parts: string[] }) {
         <Brand />
         {error ? (
           <>
-            {error.message}
-            <Link href="/login">Sign in</Link>
-            <Link href="/demo">Explore demo</Link>
-            <button onClick={() => refetch()}>Retry</button>
+            <p role="alert">{error.message}</p>
+            <div className="row">
+              <Link href="/login">Sign in</Link>
+              <Link href="/demo">Explore demo</Link>
+              <button type="button" onClick={() => refetch()}>
+                Retry
+              </button>
+            </div>
           </>
         ) : (
           <p role="status">Opening workspace…</p>
@@ -304,6 +362,7 @@ function Shell({ parts }: { parts: string[] }) {
           ...input,
         });
         if (!data) {
+          clearAuthCache();
           await auth?.auth.signOut();
           router.replace("/");
           return undefined;
@@ -329,23 +388,99 @@ function Shell({ parts }: { parts: string[] }) {
     queueRef.current = task.catch(() => undefined);
     return task;
   };
-  const pref = (key: string) =>
-    act({
+  const pref = (key: "dark" | "collapsed") => {
+    const nextBool = key === "dark" ? !dark : !collapsed;
+    const next = nextBool ? "yes" : "no";
+    if (key === "dark") setLocalDark(nextBool);
+    else setLocalCollapsed(nextBool);
+    try {
+      localStorage.setItem("br-pref-" + key, next);
+    } catch {
+      // Ignore storage restrictions.
+    }
+    return act({
       op: "profile",
-      fields: { [key]: w.profile[key] === "yes" ? "no" : "yes" },
+      fields: { [key]: next },
     });
-  const dark = w.profile.dark === "yes",
-    collapsed = w.profile.collapsed === "yes";
+  };
+  const signOut = async () => {
+    clearAuthCache();
+    try {
+      localStorage.setItem("br-account", crypto.randomUUID());
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (w.demo) {
+      await fetch("/api/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+    } else await auth?.auth.signOut();
+    router.replace("/");
+  };
   const tab = route === "projects" ? sub || "requirements" : route;
-  const label = links.find((l) => l[1] === route)?.[0] || route;
+  const label = links.find((l) => l[1] === route)?.[0] || humanLabel(route);
   const projectPage =
-    (route === "projects" && id) ||
+    (route === "projects" && id && id !== "new") ||
     ["assistant", "simulator", "documents", "tasks", "approvals"].includes(
       route,
     );
+  const crumbs: Crumb[] = [];
+  if (projectPage && p) {
+    if (route === "projects") {
+      crumbs.push({ label: "Projects", href: "/projects" });
+      crumbs.push({ label: p.name, href: path(p) });
+      crumbs.push({ label: humanLabel(tab) });
+    } else {
+      crumbs.push({ label, href: "/" + route });
+      crumbs.push({ label: p.name });
+    }
+  } else if (route === "projects" && id === "new") {
+    crumbs.push({ label: "Projects", href: "/projects" });
+    crumbs.push({ label: "New project" });
+  } else if (route === "settings" && id) {
+    crumbs.push({ label: "Settings", href: "/settings" });
+    crumbs.push({ label: humanLabel(id) });
+  } else if (route === "clients" && id && p) {
+    crumbs.push({ label: "Clients", href: "/clients" });
+    crumbs.push({ label: p.client });
+  }
+  const activeProjects = w.projects.filter((x) => !x.archived);
+  const summaryStats = ["documents", "tasks", "approvals"].includes(route)
+    ? {
+        drafts: activeProjects.filter((x) => Boolean(x.doc)).length,
+        totalTasks: activeProjects.reduce((s, x) => s + x.tasks.length, 0),
+        doneTasks: activeProjects.reduce(
+          (s, x) =>
+            s + x.tasks.filter((t) => t.stage === "Completed").length,
+          0,
+        ),
+        pendingApprovals: activeProjects.reduce(
+          (s, x) =>
+            s +
+            x.links.filter(
+              (a) =>
+                a.state === "Pending" &&
+                a.version === x.version &&
+                a.expires > Date.now(),
+            ).length,
+          0,
+        ),
+      }
+    : null;
+  const userAvatar = safeHttpsUrl(w.userAvatar || w.profile.photo);
+  const unreadCount = w.events.filter((e) => !e.read).length;
+  const hint = shortcutHint(
+    typeof navigator === "undefined" ? "" : navigator.platform,
+  );
   function content() {
     if (route === "onboarding" || route === "settings")
-      return <Profile onboarding={route === "onboarding"} />;
+      return (
+        <Profile
+          onboarding={route === "onboarding"}
+          section={route === "settings" ? id : undefined}
+        />
+      );
     if (route === "projects" && id === "new") return <NewProject />;
     if (route === "dashboard" || route === "analytics")
       return <Overview analytics={route === "analytics"} />;
@@ -373,6 +508,9 @@ function Shell({ parts }: { parts: string[] }) {
       return <Planning tab={tab} />;
     return <p>Page not found</p>;
   }
+  const paletteItems = all.filter(([n]) =>
+    n.toLowerCase().includes(term.toLowerCase()),
+  );
   return (
     <Context.Provider value={{ w, p: p!, act, busy }}>
       <div
@@ -422,17 +560,29 @@ function Shell({ parts }: { parts: string[] }) {
             ))}
           </nav>
           <Link href="/settings/profile" className="user">
-            <b>{(w.profile.name || "B")[0]}</b>
+            <b className="userAvatar">
+              {userAvatar ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={userAvatar} alt="" referrerPolicy="no-referrer" />
+              ) : (
+                (w.profile.name || w.userEmail || "B")[0].toUpperCase()
+              )}
+            </b>
             <span>
               {w.profile.name || "My profile"}
               <small>
-                {w.demo ? "Demo mode" : "Personal workspace"} ·{" "}
-                {w.projects.length} projects
+                {w.demo
+                  ? "Demo mode"
+                  : w.authProvider === "google"
+                    ? "Google account"
+                    : "Personal workspace"}{" "}
+                · {w.projects.length} projects
               </small>
             </span>
           </Link>
         </aside>
         <div className="work">
+          <OfflineBanner />
           <div className="toolbar row">
             <button
               aria-label="Toggle sidebar"
@@ -459,10 +609,21 @@ function Shell({ parts }: { parts: string[] }) {
               }}
             >
               <Search />
-              <span className="desktop">Search &nbsp; ⌘ K</span>
+              <span className="desktop">Search &nbsp; {hint}</span>
             </button>
-            <Link aria-label="Notifications" href="/notifications">
+            <Link
+              aria-label={
+                unreadCount
+                  ? "Notifications (" + unreadCount + " unread)"
+                  : "Notifications"
+              }
+              href="/notifications"
+              className="notifLink"
+            >
               <Bell />
+              {unreadCount > 0 && (
+                <span className="notifDot" aria-hidden="true" />
+              )}
             </Link>
             <button aria-label="Toggle theme" onClick={() => pref("dark")}>
               {dark ? <Sun /> : <Moon />}
@@ -480,22 +641,33 @@ function Shell({ parts }: { parts: string[] }) {
                 New project
               </Link>
             </Button>
-            <button
-              aria-label="Sign out"
-              onClick={async () => {
-                if (w.demo) {
-                  await fetch("/api/logout", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                  });
-                } else await auth?.auth.signOut();
-                router.replace("/");
-              }}
-            >
-              <LogOut />
-            </button>
+            <ProfileMenu
+              name={w.profile.name || "My profile"}
+              email={w.userEmail}
+              avatar={userAvatar}
+              provider={w.authProvider}
+              demo={w.demo}
+              onSignOut={signOut}
+            />
           </div>
           <main className="workspace stack" aria-busy={busy}>
+            <Breadcrumbs items={crumbs} />
+            {summaryStats && activeProjects.length > 0 && (
+              <div className="summaryStrip" aria-label="Workspace summary">
+                <span>
+                  Drafts <strong>{summaryStats.drafts}</strong> /{" "}
+                  {activeProjects.length}
+                </span>
+                <span>
+                  Tasks <strong>{summaryStats.doneTasks}</strong> /{" "}
+                  {summaryStats.totalTasks} done
+                </span>
+                <span>
+                  Pending approvals{" "}
+                  <strong>{summaryStats.pendingApprovals}</strong>
+                </span>
+              </div>
+            )}
             {projectPage && p && (
               <>
                 <div className="row spread">
@@ -540,17 +712,24 @@ function Shell({ parts }: { parts: string[] }) {
           <input
             aria-label="Search workspace"
             placeholder="Search projects, messages and tools"
+            value={term}
             onChange={(e) => search(e.target.value)}
           />
-          {all
-            .filter(([n]) => n.toLowerCase().includes(term.toLowerCase()))
-            .slice(0, 12)
-            .map(([n, url], i) => (
+          {paletteItems.length ? (
+            paletteItems.slice(0, 12).map(([n, url], i) => (
               <Link key={i} href={url} onClick={() => palette.current?.close()}>
                 {n}
               </Link>
-            ))}
-          <button onClick={() => palette.current?.close()}>Close</button>
+            ))
+          ) : (
+            <p className="emptyNote">No matches found.</p>
+          )}
+          <div className="row spread" style={{ marginTop: 12 }}>
+            <small>{hint} to open · Esc to close</small>
+            <button type="button" onClick={() => palette.current?.close()}>
+              Close
+            </button>
+          </div>
         </dialog>
       </div>
     </Context.Provider>

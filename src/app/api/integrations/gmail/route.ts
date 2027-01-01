@@ -11,25 +11,39 @@ import {
   secret,
   jsonBody,
 } from "@/backend/services/store";
-import { seal, open, exchange, sync } from "@/backend/services/connectors";
+import {
+  seal,
+  open,
+  exchange,
+  sync,
+  gmailGrant,
+  gmailThreads,
+} from "@/backend/services/connectors";
 
 export async function POST(req: NextRequest) {
   try {
     check(req);
     const { id } = await identity(req);
     if (id.length !== 36) throw new Failure("Sign in to connect Gmail", 403);
-    const { op, pid, thread } = z
+    const { op, pid, thread, email } = z
       .object({
-        op: z.enum(["connect", "disconnect", "sync"]),
+        op: z.enum(["connect", "disconnect", "sync", "status", "threads"]),
         pid: z.uuid().optional(),
+        email: z.string().trim().pipe(z.email()).optional(),
         thread: z
           .string()
           .regex(/^[a-f0-9]{6,40}$/i)
           .optional(),
       })
       .parse(await jsonBody(req));
+    if (op === "status") {
+      await gmailGrant(id);
+      return ok("Connected");
+    }
+    if (op === "threads" && email) return ok(await gmailThreads(id, email));
     if (op === "sync" && pid && thread) return ok(await sync(id, pid, thread));
     if (op === "disconnect") {
+      await gmailGrant(id, true).catch(() => "");
       const { error } = await admin()
         .from("integrations")
         .delete()

@@ -12,9 +12,10 @@ import {
   remove,
   jsonBody,
 } from "@/backend/services/store";
-import { providerStatus } from "@/backend/config/env";
+import { aiLimits, providerStatus } from "@/backend/config/env";
 import { analyse } from "@/backend/services/ai";
 import {
+  DOCUMENT_KINDS,
   create,
   generate,
   included,
@@ -22,6 +23,7 @@ import {
   init,
   record,
   review,
+  safeHttpsUrl,
   uid,
 } from "@/shared/engine";
 import { command } from "@/shared/commands";
@@ -37,7 +39,11 @@ export async function POST(req: NextRequest) {
       (await unchanged(who.id, c.rev))
     )
       return ok({ unchanged: true });
-    let w = await load(who.id, true);
+    let w = await load(who.id, true, {
+      name: who.name,
+      email: who.email,
+      avatar: who.avatar,
+    });
     if (op !== "read" && op !== "demo") {
       if (w.rev !== c.rev)
         throw new Failure("Workspace changed. Refresh and retry.", 409);
@@ -69,6 +75,10 @@ export async function POST(req: NextRequest) {
             throw new Failure("Invalid time zone");
           }
         }
+        if ("weekdays" in fields && fields.weekdays && !/^[0-6]+$/.test(fields.weekdays))
+          throw new Failure("Enter weekday numbers from 0 to 6");
+        if (fields.photo && !safeHttpsUrl(fields.photo))
+          throw new Failure("Photo URL must start with https://");
         if (
           "currency" in fields &&
           !["INR", "USD", "EUR", "GBP"].includes(fields.currency)
@@ -164,6 +174,31 @@ export async function POST(req: NextRequest) {
         } else if (op === "scenario" && name) {
           p.scenarios.push({ name, hours: c.hours, pricing: c.pricing });
           event("Scenario saved");
+        } else if (op === "deleteScenario") {
+          if (
+            !Number.isInteger(c.hours) ||
+            c.hours < 0 ||
+            c.hours >= p.scenarios.length
+          )
+            throw new Failure("Scenario not found", 404);
+          p.scenarios.splice(c.hours, 1);
+          event("Scenario deleted");
+        } else if (op === "dismissQuestion" && id) {
+          p.dismissedQuestions = Array.from(
+            new Set([...(p.dismissedQuestions || []), id]),
+          );
+          event("Question dismissed");
+        } else if (op === "clientContact") {
+          if (
+            fields.email &&
+            !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email)
+          )
+            throw new Failure("Check client email");
+          if (fields.phone && !/^\d{7,15}$/.test(fields.phone))
+            throw new Failure("Use international digits only for phone");
+          p.clientEmail = fields.email || "";
+          p.clientPhone = fields.phone || "";
+          event("Client contact updated");
         } else if (op === "restore") {
           const old = p.history.find((h) => h.version === Number(id));
           if (!old) throw new Failure("Unknown version");
@@ -179,6 +214,11 @@ export async function POST(req: NextRequest) {
           );
           record(w, p, "Restored draft v" + id);
         } else if (op === "generate" || op === "document") {
+          if (
+            name &&
+            !(DOCUMENT_KINDS as readonly string[]).includes(name)
+          )
+            throw new Failure("Unsupported document type");
           p.rich = op === "generate" ? undefined : c.rich;
           if (
             p.rich &&
@@ -293,6 +333,10 @@ export async function POST(req: NextRequest) {
     const res = ok({
       ...w,
       providers: providerStatus(),
+      aiLimits: aiLimits(),
+      authProvider: who.provider || (w.demo ? "demo" : "email"),
+      userEmail: who.email || "",
+      userAvatar: who.avatar || w.profile.photo || "",
     });
     if (who.cookie && op === "demo")
       res.cookies.set("br-demo", who.cookie, {

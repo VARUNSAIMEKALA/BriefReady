@@ -29,3 +29,20 @@ export function plainContent(s: string): Content {
     })),
   };
 }
+export function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined || typeof value !== "object")
+    return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value))
+    return "[" + value.map((item) => canonicalJson(item)).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record)
+    .filter((k) => record[k] !== undefined)
+    .sort();
+  return (
+    "{" +
+    keys
+      .map((k) => JSON.stringify(k) + ":" + canonicalJson(record[k]))
+      .join(",") +
+    "}"
+  );
+}

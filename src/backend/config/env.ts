@@ -15,12 +15,18 @@ export function providerStatus() {
   };
 }
 
+export function missingSupabaseVars() {
+  return (
+    [
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+    ] as const
+  ).filter((name) => !env[name]);
+}
+
 export function supabaseConfigured() {
-  return Boolean(
-    env.NEXT_PUBLIC_SUPABASE_URL &&
-      env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY &&
-      env.SUPABASE_SERVICE_ROLE_KEY,
-  );
+  return missingSupabaseVars().length === 0;
 }
 
 export function demoEnabled() {

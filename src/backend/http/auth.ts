@@ -12,23 +12,31 @@ export function safeEqual(a: string, b: string) {
   return timingSafeEqual(digestA, digestB);
 }
 
+export type AuthUser = {
+  id: string;
+  email?: string;
+  name?: string;
+  avatar?: string;
+  provider?: string;
+};
+
 export async function identity(
   req: NextRequest,
-  getUser: (jwt: string) => Promise<string | undefined>,
+  getUser: (jwt: string) => Promise<AuthUser | undefined>,
   start = false,
-) {
+): Promise<AuthUser & { cookie?: string }> {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
   if (jwt && !start) {
     if (!supabaseConfigured())
       throw new Failure("Supabase configuration required", 503);
-    const uid = await getUser(jwt);
-    if (!uid) throw new Failure("Session expired", 401);
-    return { id: uid };
+    const user = await getUser(jwt);
+    if (!user?.id) throw new Failure("Session expired", 401);
+    return user;
   }
   if (!demoEnabled()) throw new Failure("Demo disabled", 403);
   const existing = req.cookies.get("br-demo")?.value;
   if (!existing && !start)
     throw new Failure("Sign in or explore the demo", 401);
   const cookie = existing || secret();
-  return { id: hash(cookie), cookie };
+  return { id: hash(cookie), cookie, provider: "demo" };
 }

@@ -71,6 +71,37 @@ export type Fact = {
   hours: number;
   key: string;
 };
+export const DOCUMENT_KINDS = [
+  "Project Brief",
+  "Software Requirements Specification",
+  "Business Requirements Document",
+  "Project Proposal",
+  "Quotation",
+  "Development Roadmap",
+  "User Stories",
+  "Acceptance Criteria",
+  "Test Cases",
+  "Functional Requirements",
+  "Non-Functional Requirements",
+  "Scope Agreement Draft",
+  "Change Request Report",
+  "Meeting Summary",
+] as const;
+export function humanLabel(key: string) {
+  return key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
+}
+export function shortcutHint(platform = "") {
+  return /Mac|iPhone|iPad|iPod/i.test(platform) ? "⌘ K" : "Ctrl+K";
+}
+export function safeHttpsUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "https:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
+}
 export const prompts: Record<string, string> = {
   budget: "What budget range should we work within?",
   deadline: "What exact date and milestone should we plan for?",
@@ -251,6 +282,8 @@ export type Project = Draft & {
   id: string;
   name: string;
   client: string;
+  clientEmail?: string;
+  clientPhone?: string;
   messages: Message[];
   mode: string;
   archived: boolean;
@@ -261,6 +294,8 @@ export type Project = Draft & {
   tasks: Task[];
   scenarios: { name: string; hours: number; pricing: Pricing }[];
   asked: string[];
+  dismissedQuestions?: string[];
+  processedJobs?: string[];
   channel: string;
   source: string;
 };
@@ -302,6 +337,10 @@ export function questions(d: Draft) {
             ? list.some((r) => r.key === "style")
             : true),
   );
+}
+export function openQuestions(p: Project) {
+  const dismissed = new Set(p.dismissedQuestions || []);
+  return questions(p).filter((k) => !dismissed.has(k));
 }
 export function readiness(d: Draft) {
   const list = current(d),

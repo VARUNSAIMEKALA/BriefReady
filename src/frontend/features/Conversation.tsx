@@ -9,18 +9,29 @@ import {
   current,
   dependencies,
   estimate,
+  humanLabel,
   money,
+  openQuestions,
   prompts,
-  questions,
   readiness,
   reply,
   Requirement,
 } from "@/shared/engine";
+
 function Evidence({ r }: { r: Requirement }) {
   const { p } = useWork(),
     m = p.messages.find((x) => x.id === r.mid);
   if (!m) return null;
   const index = m.text.indexOf(r.quote);
+  if (index < 0)
+    return (
+      <div className="evidence">
+        <small>
+          {m.channel} · {date(m.at)} · {r.origin}
+        </small>
+        <mark>{r.quote}</mark>
+      </div>
+    );
   return (
     <div className="evidence">
       <small>
@@ -32,6 +43,7 @@ function Evidence({ r }: { r: Requirement }) {
     </div>
   );
 }
+
 function Line({ id }: { id: string }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
@@ -97,6 +109,7 @@ function Line({ id }: { id: string }) {
     </svg>
   );
 }
+
 function Actions({ r }: { r: Requirement }) {
   const { act } = useWork();
   return (
@@ -134,7 +147,7 @@ function Actions({ r }: { r: Requirement }) {
           onSubmit={(e) => {
             e.preventDefault();
             const fields = values(e.currentTarget);
-            act({
+            void act({
               op: "review",
               text: "Edit",
               id: r.id,
@@ -172,6 +185,7 @@ function Actions({ r }: { r: Requirement }) {
     </>
   );
 }
+
 function ChangeImpact({ item }: { item: Requirement }) {
   const { p, w } = useWork();
   const before = p.req.find((r) => r.id === item.replaces);
@@ -203,14 +217,38 @@ function ChangeImpact({ item }: { item: Requirement }) {
     </>
   );
 }
+
+const reqFilters = [
+  "All",
+  "Pending",
+  "Accepted",
+  "Rejected",
+  "Clarify",
+  "Negotiate",
+  "Future",
+  "Ambiguous",
+  "Excluded",
+];
+
 export function Requirements({ scope }: { scope: boolean }) {
   const { p } = useWork(),
     [selected, set] = useState(""),
-    [filter, show] = useState("All");
-  const list = current(p)
-    .filter((r) => !scope || r.change)
+    [filter, show] = useState("All"),
+    [term, setTerm] = useState("");
+  const q = term.trim().toLowerCase();
+  const sourceList = scope
+    ? current(p).filter((r) => r.change)
+    : filter === "Rejected" || filter === "Future"
+      ? p.req
+      : current(p);
+  const list = sourceList
     .filter(
       (r) => filter === "All" || r.review === filter || r.status === filter,
+    )
+    .filter(
+      (r) =>
+        !q ||
+        (r.title + " " + r.quote + " " + r.key).toLowerCase().includes(q),
     );
   const r = list.find((x) => x.id === selected) || list[0],
     score = readiness(p);
@@ -231,8 +269,14 @@ export function Requirements({ scope }: { scope: boolean }) {
           <article className="sheet">{baseline.doc}</article>
         </details>
       )}
+      <input
+        aria-label="Search requirements"
+        placeholder="Search requirements, quotes or categories"
+        value={term}
+        onChange={(e) => setTerm(e.target.value)}
+      />
       <div className="actions">
-        {["All", "Pending", "Accepted", "Ambiguous", "Excluded"].map((x) => (
+        {reqFilters.map((x) => (
           <button key={x} disabled={filter === x} onClick={() => show(x)}>
             {x}
           </button>
@@ -257,6 +301,11 @@ export function Requirements({ scope }: { scope: boolean }) {
                 <small>
                   R{p.req.indexOf(x) + 1} · {x.status} · {x.review}
                 </small>
+                <span className="row" style={{ gap: 6, marginTop: 4 }}>
+                  <span className="badge">{x.priority}</span>
+                  <span className="badge">{x.origin}</span>
+                  <span className="badge">{humanLabel(x.key)}</span>
+                </span>
               </span>
               <span className="badge">
                 {x.change ? "Change" : x.hours + " h"}
@@ -267,6 +316,11 @@ export function Requirements({ scope }: { scope: boolean }) {
         {r && (
           <div className="card stack inspect" key={r.id}>
             <h3>{r.title}</h3>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="badge">{r.priority}</span>
+              <span className="badge">{r.origin}</span>
+              <span className="badge">{humanLabel(r.key)}</span>
+            </div>
             <Evidence r={r} />
             {r.change && (
               <>
@@ -285,21 +339,72 @@ export function Requirements({ scope }: { scope: boolean }) {
     </>
   );
 }
-function Questions() {
-  const { p } = useWork();
+
+function Questions({
+  onUse,
+}: {
+  onUse?: (questionText: string) => void;
+}) {
+  const { p, act } = useWork();
+  const active = openQuestions(p);
+  const dismissedCount = (p.dismissedQuestions || []).length;
   return (
     <div className="card stack">
-      <h3>Clarification questions</h3>
-      {questions(p).map((k) => (
-        <p key={k}>
-          {prompts[k]}
-          {p.asked.includes(k) && <small>Asked · awaiting response</small>}
-        </p>
-      ))}
+      <div className="row spread">
+        <h3>Clarification questions</h3>
+        {dismissedCount > 0 && <small>{dismissedCount} dismissed</small>}
+      </div>
+      {!active.length ? (
+        <small>No open clarification questions.</small>
+      ) : (
+        active.map((k) => (
+          <div className="item stack" style={{ alignItems: "stretch" }} key={k}>
+            <div>
+              {prompts[k]}
+              {p.asked.includes(k) && (
+                <small>Asked · awaiting response</small>
+              )}
+            </div>
+            <div className="actions">
+              {onUse && (
+                <button
+                  type="button"
+                  onClick={() => onUse(prompts[k])}
+                >
+                  Use in reply
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void act({ op: "dismissQuestion", id: k })}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ))
+      )}
       <Link href={"/inbox/" + p.id}>Review reply in inbox ↗</Link>
     </div>
   );
 }
+
+function dayHeading(ts: number) {
+  const d = new Date(ts);
+  const now = new Date();
+  const key = (x: Date) =>
+    x.getFullYear() + "-" + x.getMonth() + "-" + x.getDate();
+  if (key(d) === key(now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (key(d) === key(yesterday)) return "Yesterday";
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
 export function Conversation() {
   const { w, p, act, busy } = useWork(),
     [filter, set] = useState("All"),
@@ -309,11 +414,33 @@ export function Conversation() {
     [channel, source] = useState<
       "Manual" | "WhatsApp" | "Gmail" | "Document" | "Transcript"
     >("Manual"),
+    [ocrLang, setOcrLang] = useState("eng"),
     [chosen, pick] = useState(""),
     [loading, load] = useState(false),
     [limit, more] = useState(20),
-    [quote, select] = useState({ mid: "", text: "" });
+    [quote, select] = useState({ mid: "", text: "" }),
+    [manualTitle, setManualTitle] = useState("");
+  const manualDialog = useRef<HTMLDialogElement>(null);
   const r = current(p).find((x) => x.id === chosen);
+  const visibleMessages = p.messages.slice(-limit);
+  const uniqueChannels = new Set(p.messages.map((m) => m.channel)).size;
+  const reqs = current(p);
+  const counts = {
+    confirmed: reqs.filter((x) => x.status === "Confirmed").length,
+    excluded: reqs.filter((x) => x.status === "Excluded").length,
+    ambiguous: reqs.filter((x) => x.status === "Ambiguous").length,
+    pending: reqs.filter((x) => x.review === "Pending").length,
+  };
+  const useQuestion = (text: string) => {
+    send(true);
+    write((prev) =>
+      prev.trim()
+        ? prev.includes(text)
+          ? prev
+          : prev.trim() + "\n" + text
+        : text,
+    );
+  };
   const left = (
     <div className="stack">
       <input
@@ -322,7 +449,16 @@ export function Conversation() {
         onChange={(e) => search(e.target.value.toLowerCase())}
       />
       <select aria-label="Channel" onChange={(e) => set(e.target.value)}>
-        {["All", "Unread", "Gmail", "WhatsApp", "Archived"].map((t) => (
+        {[
+          "All",
+          "Unread",
+          "Gmail",
+          "WhatsApp",
+          "Manual",
+          "Document",
+          "Transcript",
+          "Archived",
+        ].map((t) => (
           <option key={t}>{t}</option>
         ))}
       </select>
@@ -345,8 +481,17 @@ export function Conversation() {
             key={x.id}
             href={"/inbox/" + x.id}
           >
-            {x.unread ? "• " : ""}
-            {x.client}
+            <span className="row spread">
+              <span>
+                {x.unread ? (
+                  <span className="unreadDot" aria-label="Unread">
+                    •{" "}
+                  </span>
+                ) : null}
+                {x.client}
+              </span>
+              <span className="badge">{x.messages.length}</span>
+            </span>
             <small className="clip">{x.messages.at(-1)?.text}</small>
           </Link>
         ))}
@@ -380,30 +525,42 @@ export function Conversation() {
       {p.messages.length > limit && (
         <button onClick={() => more(limit + 20)}>Earlier messages</button>
       )}
-      {p.messages.slice(-limit).map((m) => (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className={"bubble " + (m.out ? "out" : "")}
-          id={"m" + m.id}
-          key={m.id}
-          onMouseUp={() => {
-            const text = window.getSelection()?.toString().trim();
-            if (text && m.text.includes(text)) select({ mid: m.id, text });
-          }}
-        >
-          <small>
-            {m.out ? "You · recorded" : p.client} · {m.channel} · {date(m.at)}
-          </small>
-          {r?.mid === m.id ? <Evidence r={r} /> : m.text}
-        </motion.div>
-      ))}
+      {visibleMessages.map((m, idx) => {
+        const heading = dayHeading(m.at);
+        const prevHeading =
+          idx > 0 ? dayHeading(visibleMessages[idx - 1].at) : "";
+        return (
+          <div key={m.id} className="stack" style={{ gap: 8 }}>
+            {heading !== prevHeading && (
+              <div className="dateGroup" role="separator">
+                <span>{heading}</span>
+              </div>
+            )}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className={"bubble " + (m.out ? "out" : "")}
+              id={"m" + m.id}
+              onMouseUp={() => {
+                const text = window.getSelection()?.toString().trim();
+                if (text && m.text.includes(text)) select({ mid: m.id, text });
+              }}
+            >
+              <small>
+                {m.out ? "You · recorded" : p.client} · {m.channel} ·{" "}
+                {date(m.at)}
+              </small>
+              {r?.mid === m.id ? <Evidence r={r} /> : m.text}
+            </motion.div>
+          </div>
+        );
+      })}
       {quote.text && (
         <button
+          type="button"
           onClick={() => {
-            const name = prompt("Requirement title", quote.text.slice(0, 100));
-            if (name)
-              act({ op: "manual", id: quote.mid, text: quote.text, name });
+            setManualTitle(quote.text.slice(0, 100));
+            manualDialog.current?.showModal();
           }}
         >
           Create requirement from “{quote.text.slice(0, 50)}”
@@ -420,7 +577,7 @@ export function Conversation() {
           onClick={() => {
             send(true);
             write(
-              questions(p)
+              openQuestions(p)
                 .filter((k) => !p.asked.includes(k))
                 .slice(0, 3)
                 .map((k) => prompts[k])
@@ -460,32 +617,51 @@ export function Conversation() {
         ))}
       </select>
       {!out && (
-        <label>
-          {loading ? "Reading…" : "Extract text from a file"}
-          <input
-            type="file"
-            disabled={loading}
-            accept=".txt,.pdf,.docx,.png,.jpg,.jpeg,.wav,.mp3,.ogg"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              load(true);
-              try {
-                const text = await (
-                  await import("@/frontend/lib/files")
-                ).read(file);
-                write(text);
-                source(
-                  file.type.startsWith("audio") ? "Transcript" : "Document",
-                );
-              } catch (e) {
-                toast.error((e as Error).message);
-              } finally {
-                load(false);
-              }
-            }}
-          />
-        </label>
+        <div className="stack" style={{ gap: 8 }}>
+          <label>
+            OCR language (for scanned PDFs & images)
+            <select
+              value={ocrLang}
+              onChange={(e) => setOcrLang(e.target.value)}
+            >
+              <option value="eng">English (eng)</option>
+              <option value="tel+eng">Telugu + English (tel+eng)</option>
+              <option value="hin+eng">Hindi + English (hin+eng)</option>
+            </select>
+          </label>
+          <label>
+            {loading ? "Reading…" : "Extract text from a file"}
+            <input
+              type="file"
+              disabled={loading}
+              accept=".txt,.pdf,.docx,.png,.jpg,.jpeg,.wav,.mp3,.ogg,.m4a,.webm"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                load(true);
+                try {
+                  const text = await (
+                    await import("@/frontend/lib/files")
+                  ).read(file, ocrLang);
+                  write((prev) =>
+                    prev.trim() ? prev.trim() + "\n\n" + text : text,
+                  );
+                  source(
+                    file.type.startsWith("audio") ||
+                      /\.(wav|mp3|ogg|m4a|webm)$/i.test(file.name)
+                      ? "Transcript"
+                      : "Document",
+                  );
+                } catch (err) {
+                  toast.error((err as Error).message);
+                } finally {
+                  load(false);
+                }
+              }}
+            />
+          </label>
+        </div>
       )}
       <div className="row">
         <Button
@@ -519,6 +695,32 @@ export function Conversation() {
       <small>
         {p.source} · {readiness(p).percent ?? "—"}% ready
       </small>
+      <div className="summaryGrid" aria-label="Conversation summary">
+        <div>
+          <strong>{p.messages.length}</strong>
+          <small>Messages</small>
+        </div>
+        <div>
+          <strong>{uniqueChannels}</strong>
+          <small>Channels</small>
+        </div>
+        <div>
+          <strong>{counts.confirmed}</strong>
+          <small>Confirmed</small>
+        </div>
+        <div>
+          <strong>{counts.excluded}</strong>
+          <small>Excluded</small>
+        </div>
+        <div>
+          <strong>{counts.ambiguous}</strong>
+          <small>Ambiguous</small>
+        </div>
+        <div>
+          <strong>{counts.pending}</strong>
+          <small>Pending</small>
+        </div>
+      </div>
       <Link href={path(p, "scope")}>
         {current(p).filter((r) => r.change).length} scope changes ↗
       </Link>
@@ -540,7 +742,7 @@ export function Conversation() {
           </small>
         </button>
       ))}
-      <Questions />
+      <Questions onUse={useQuestion} />
     </div>
   );
   return (
@@ -566,9 +768,50 @@ export function Conversation() {
           {right}
         </details>
       </div>
+      <dialog ref={manualDialog} aria-labelledby="manual-req-title">
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!manualTitle.trim()) return;
+            await act({
+              op: "manual",
+              id: quote.mid,
+              text: quote.text,
+              name: manualTitle.trim(),
+            });
+            manualDialog.current?.close();
+            select({ mid: "", text: "" });
+          }}
+        >
+          <h3 id="manual-req-title">Create requirement from quote</h3>
+          <blockquote className="evidence">“{quote.text}”</blockquote>
+          <label>
+            Requirement title
+            <input
+              value={manualTitle}
+              onChange={(e) => setManualTitle(e.target.value)}
+              maxLength={120}
+              required
+            />
+          </label>
+          <div className="row spread">
+            <Button type="submit" disabled={busy}>
+              Add requirement
+            </Button>
+            <button
+              type="button"
+              onClick={() => manualDialog.current?.close()}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </dialog>
     </>
   );
 }
+
 function PanelPart({ i, children }: { i: number; children: React.ReactNode }) {
   return (
     <>
@@ -579,6 +822,7 @@ function PanelPart({ i, children }: { i: number; children: React.ReactNode }) {
     </>
   );
 }
+
 export function Assistant() {
   const { p } = useWork(),
     [term, set] = useState("payments");

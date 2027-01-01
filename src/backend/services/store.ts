@@ -1,4 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "./database.types";
 import { NextRequest } from "next/server";
 import {
   mkdir,
@@ -9,14 +10,14 @@ import {
   stat,
 } from "node:fs/promises";
 import { z } from "zod";
-import { init, Workspace } from "@/shared/engine";
+import { init, safeHttpsUrl, Workspace } from "@/shared/engine";
 import { env } from "../config/env";
 import { Failure, check, fail, jsonBody, ok } from "../http/response";
 import { hash, identity as resolveIdentity, safeEqual, secret } from "../http/auth";
 
 export { env, hash, secret, safeEqual, Failure, check, ok, fail, jsonBody };
 
-let cachedAdmin: ReturnType<typeof createClient> | undefined;
+let cachedAdmin: SupabaseClient<Database> | undefined;
 let cachedAdminKey = "";
 
 export const admin = () => {
@@ -24,7 +25,7 @@ export const admin = () => {
   const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
   const sig = url + "\0" + key;
   if (!cachedAdmin || cachedAdminKey !== sig) {
-    cachedAdmin = createClient(url, key, {
+    cachedAdmin = createClient<Database>(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     cachedAdminKey = sig;
@@ -44,7 +45,26 @@ export async function identity(req: NextRequest, start = false) {
     req,
     async (jwt) => {
       const { data } = await admin().auth.getUser(jwt);
-      return data.user?.id;
+      const user = data.user;
+      if (!user) return undefined;
+      const meta = (user.user_metadata || {}) as Record<string, unknown>;
+      const appMeta = (user.app_metadata || {}) as Record<string, unknown>;
+      const name =
+        typeof meta.full_name === "string"
+          ? meta.full_name.trim().slice(0, 120)
+          : typeof meta.name === "string"
+            ? meta.name.trim().slice(0, 120)
+            : "";
+      const avatar = safeHttpsUrl(meta.avatar_url || meta.picture);
+      const provider =
+        typeof appMeta.provider === "string" ? appMeta.provider : "email";
+      return {
+        id: user.id,
+        email: user.email || "",
+        name,
+        avatar,
+        provider,
+      };
     },
     start,
   );
@@ -87,7 +107,11 @@ export async function unchanged(id: string, rev: number) {
   return data?.rev === rev;
 }
 
-export async function load(id: string, create = false): Promise<Workspace> {
+export async function load(
+  id: string,
+  create = false,
+  profileSeed?: { name?: string; email?: string; avatar?: string },
+): Promise<Workspace> {
   if (/^[a-f0-9]{64}$/.test(id)) {
     const file = dir + id;
     const cached = demoCache.get(id);
@@ -127,6 +151,15 @@ export async function load(id: string, create = false): Promise<Workspace> {
   }
   if (!create) throw new Failure("Not found", 404);
   const w = init(id.length === 64);
+  if (!w.demo && profileSeed) {
+    w.profile = {
+      ...w.profile,
+      name: profileSeed.name || profileSeed.email?.split("@")[0] || "",
+      ...(profileSeed.avatar ? { photo: profileSeed.avatar } : {}),
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+    };
+  }
   try {
     await save(id, w);
   } catch (e) {

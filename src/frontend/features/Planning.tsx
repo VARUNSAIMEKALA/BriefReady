@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Pause, Play, Trash2 } from "lucide-react";
 import { useWork, path, date } from "@/frontend/lib/client";
 import {
   cost,
   estimate,
   current,
+  humanLabel,
   included,
   dependencies,
   money,
+  openQuestions,
   readiness,
-  questions,
   prompts,
   Pricing,
 } from "@/shared/engine";
@@ -17,6 +19,7 @@ import Link from "next/link";
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { ReactFlow, Controls, Background, Position } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+
 function Graph() {
   const { p } = useWork(),
     [term, set] = useState(""),
@@ -83,38 +86,120 @@ function Graph() {
         </ReactFlow>
       </div>
       {r && (
-        <blockquote>
-          {r.title} · “{r.quote}”
-        </blockquote>
+        <div className="evidence stack" style={{ gap: 6 }}>
+          <blockquote>
+            {r.title} · “{r.quote}”
+          </blockquote>
+          <small>
+            {related.length
+              ? related.length +
+                " prerequisite" +
+                (related.length === 1 ? "" : "s") +
+                ". If removed, review these prerequisites: " +
+                related.join(", ") +
+                "."
+              : "No suggested prerequisites for this requirement."}
+          </small>
+        </div>
       )}
-      {items.map((r) => (
+      {items.map((item) => (
         <button
-          className={active === r ? "item chosen" : "item"}
-          key={r.id}
-          onClick={() => pick(r.id)}
+          className={active === item ? "item chosen" : "item"}
+          key={item.id}
+          onClick={() => pick(item.id)}
         >
-          {r.title}
-          <small>{dependencies(r).join(", ") || "No suggestions"}</small>
+          {item.title}
+          <small>
+            {dependencies(item).join(", ") || "No suggestions"}
+          </small>
         </button>
       ))}
     </div>
   );
 }
+
 function History() {
   const { p, w, act } = useWork(),
-    [index, set] = useState(p.history.length - 1);
-  const a = p.history[index],
-    prev = p.history[index - 1];
+    [index, set] = useState(Math.max(0, p.history.length - 1)),
+    [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    if (!playing || p.history.length <= 1) return;
+    const id = setInterval(() => {
+      set((prev) => {
+        if (prev >= p.history.length - 1) {
+          setPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 1400);
+    return () => clearInterval(id);
+  }, [playing, p.history.length]);
+
+  if (!p.history.length) {
+    return (
+      <div className="card stack">
+        <h2>Project replay</h2>
+        <p className="emptyNote">No version history recorded yet.</p>
+      </div>
+    );
+  }
+  const safeIndex = Math.min(index, p.history.length - 1);
+  const a = p.history[safeIndex],
+    prev = p.history[safeIndex - 1];
+  const prevMap = new Map((prev?.req || []).map((r) => [r.id, r]));
+  const currMap = new Map(a.req.map((r) => [r.id, r]));
+  const added = prev ? a.req.filter((r) => !prevMap.has(r.id)) : [];
+  const removed = prev ? prev.req.filter((r) => !currMap.has(r.id)) : [];
+  const changed = prev
+    ? a.req.filter((r) => {
+        const old = prevMap.get(r.id);
+        return (
+          old &&
+          (old.review !== r.review ||
+            old.status !== r.status ||
+            old.hours !== r.hours ||
+            old.title !== r.title)
+        );
+      })
+    : [];
+
   return (
     <div className="card stack">
-      <h2>Project replay · v{a.version}</h2>
+      <div className="row spread">
+        <h2>Project replay · v{a.version}</h2>
+        {p.history.length > 1 && (
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => {
+              if (!playing && safeIndex >= p.history.length - 1) set(0);
+              setPlaying((v) => !v);
+            }}
+          >
+            {playing ? (
+              <>
+                <Pause size={15} aria-hidden="true" /> Pause
+              </>
+            ) : (
+              <>
+                <Play size={15} aria-hidden="true" /> Play replay
+              </>
+            )}
+          </button>
+        )}
+      </div>
       <input
         aria-label="Version"
         type="range"
         min={0}
         max={p.history.length - 1}
-        value={index}
-        onChange={(e) => set(+e.target.value)}
+        value={safeIndex}
+        onChange={(e) => {
+          setPlaying(false);
+          set(+e.target.value);
+        }}
       />
       <p>
         {date(a.at)} · {a.label}
@@ -123,6 +208,29 @@ function History() {
         {prev && money(cost(prev).total, w.profile.currency) + " → "}
         {money(cost(a).total, w.profile.currency)}
       </h3>
+      {prev && (added.length > 0 || changed.length > 0 || removed.length > 0) && (
+        <div className="evidence stack" style={{ gap: 6 }}>
+          <strong>Changes vs v{prev.version}</strong>
+          {added.length > 0 && (
+            <small>
+              Added: {added.map((r) => r.title).join(", ")}
+            </small>
+          )}
+          {changed.length > 0 && (
+            <small>
+              Updated:{" "}
+              {changed
+                .map((r) => r.title + " (" + r.status + " · " + r.review + ")")
+                .join(", ")}
+            </small>
+          )}
+          {removed.length > 0 && (
+            <small>
+              Removed: {removed.map((r) => r.title).join(", ")}
+            </small>
+          )}
+        </div>
+      )}
       {a.req.map((r) => (
         <details key={r.id}>
           <summary>
@@ -146,12 +254,20 @@ function History() {
     </div>
   );
 }
+
+const sliderRanges: Partial<Record<keyof Pricing, [number, number]>> = {
+  team: [1, 12],
+  day: [1, 16],
+  buffer: [0, 50],
+};
+
 function PricingView({ simulation }: { simulation: boolean }) {
   const { p, w, act } = useWork(),
     [pricing, set] = useState(p.pricing),
     [selected, toggle] = useState(included(p).map((r) => r.id)),
     [budget, change] = useState(50000),
-    [target, limit] = useState(30);
+    [target, limit] = useState(30),
+    [scenarioName, setScenarioName] = useState("");
   const rows = current(p).filter((r) => r.status !== "Excluded"),
     hours = rows
       .filter((r) => selected.includes(r.id))
@@ -174,6 +290,10 @@ function PricingView({ simulation }: { simulation: boolean }) {
     external: "External costs",
     testing: "Testing hours",
   };
+  const totalHours = Math.max(1, hours + pricing.testing);
+  const devPct = Math.round((hours / totalHours) * 100);
+  const testPct = 100 - devPct;
+
   return (
     <>
       <div className="row spread">
@@ -211,7 +331,7 @@ function PricingView({ simulation }: { simulation: boolean }) {
                   defaultValue={r.hours}
                   onBlur={(e) => {
                     if (+e.target.value !== r.hours)
-                      act({
+                      void act({
                         op: "review",
                         id: r.id,
                         text: "Edit",
@@ -224,25 +344,40 @@ function PricingView({ simulation }: { simulation: boolean }) {
             </div>
           ))}
           <div className="columns">
-            {(Object.keys(labels) as (keyof Pricing)[]).map((k) => (
-              <label key={k}>
-                {labels[k]}
-                <input
-                  type="number"
-                  min={["team", "day"].includes(k) ? 1 : 0}
-                  value={pricing[k]}
-                  onChange={(e) =>
-                    set({
-                      ...pricing,
-                      [k]: Math.max(
-                        ["team", "day"].includes(k) ? 1 : 0,
-                        Math.floor(+e.target.value),
-                      ),
-                    })
-                  }
-                />
-              </label>
-            ))}
+            {(Object.keys(labels) as (keyof Pricing)[]).map((k) => {
+              const range = sliderRanges[k];
+              return (
+                <label key={k}>
+                  {labels[k]}
+                  <input
+                    type="number"
+                    min={["team", "day"].includes(k) ? 1 : 0}
+                    value={pricing[k]}
+                    onChange={(e) =>
+                      set({
+                        ...pricing,
+                        [k]: Math.max(
+                          ["team", "day"].includes(k) ? 1 : 0,
+                          Math.floor(+e.target.value),
+                        ),
+                      })
+                    }
+                  />
+                  {range && (
+                    <input
+                      aria-label={labels[k] + " slider"}
+                      type="range"
+                      min={range[0]}
+                      max={range[1]}
+                      value={Math.min(range[1], Math.max(range[0], pricing[k]))}
+                      onChange={(e) =>
+                        set({ ...pricing, [k]: +e.target.value })
+                      }
+                    />
+                  )}
+                </label>
+              );
+            })}
           </div>
           {simulation && (
             <>
@@ -264,17 +399,29 @@ function PricingView({ simulation }: { simulation: boolean }) {
                   onChange={(e) => limit(+e.target.value)}
                 />
               </label>
+              <label>
+                Scenario name (optional)
+                <input
+                  placeholder={"Scenario " + (p.scenarios.length + 1)}
+                  value={scenarioName}
+                  maxLength={120}
+                  onChange={(e) => setScenarioName(e.target.value)}
+                />
+              </label>
             </>
           )}
           <Button
-            onClick={() =>
-              act({
+            onClick={async () => {
+              const finalName =
+                scenarioName.trim() || "Scenario " + (p.scenarios.length + 1);
+              const res = await act({
                 op: simulation ? "scenario" : "price",
                 pricing,
                 hours,
-                name: "Scenario " + (p.scenarios.length + 1),
-              })
-            }
+                name: finalName,
+              });
+              if (res && simulation) setScenarioName("");
+            }}
           >
             {simulation ? "Save scenario" : "Save estimate"}
           </Button>
@@ -288,6 +435,22 @@ function PricingView({ simulation }: { simulation: boolean }) {
             </p>
           </div>
           <div className="card stack">
+            <div className="timelineWrap">
+              <div className="row spread">
+                <small>Development · {hours} h ({devPct}%)</small>
+                <small>Testing · {pricing.testing} h ({testPct}%)</small>
+              </div>
+              <div
+                className="timelineBar"
+                role="img"
+                aria-label={
+                  "Development " + devPct + "% and testing " + testPct + "%"
+                }
+              >
+                <span className="devSeg" style={{ width: devPct + "%" }} />
+                <span className="testSeg" style={{ width: testPct + "%" }} />
+              </div>
+            </div>
             <p>
               Labour {fmt(c.labor)} + extras {fmt(c.base - c.labor)} + buffer{" "}
               {fmt(c.risk)}
@@ -316,9 +479,49 @@ function PricingView({ simulation }: { simulation: boolean }) {
                     <Bar dataKey="total" fill="var(--gold)" />
                   </BarChart>
                 </ResponsiveContainer>
-                {series.map((s) => (
-                  <small key={s.name}>
-                    {s.name} · {fmt(s.total)} / {s.days} days
+                <div className="tableScroll">
+                  <table className="compareTable">
+                    <thead>
+                      <tr>
+                        <th>Scenario</th>
+                        <th>Hours</th>
+                        <th>Days</th>
+                        <th>Estimate</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {series.map((s, idx) => (
+                        <tr key={s.name + idx}>
+                          <td>{s.name}</td>
+                          <td>{s.hours} h</td>
+                          <td>{s.days} d</td>
+                          <td>{fmt(s.total)}</td>
+                          <td>
+                            {idx >= 2 && (
+                              <button
+                                type="button"
+                                aria-label={"Delete " + s.name}
+                                onClick={() =>
+                                  void act({
+                                    op: "deleteScenario",
+                                    hours: idx - 2,
+                                  })
+                                }
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {p.scenarios.map((s, idx) => (
+                  <small key={s.name + idx}>
+                    {s.name} · {fmt(estimate(s.hours, s.pricing).total)} /{" "}
+                    {estimate(s.hours, s.pricing).days} days
                   </small>
                 ))}
               </>
@@ -330,12 +533,49 @@ function PricingView({ simulation }: { simulation: boolean }) {
     </>
   );
 }
+
 export default function Planning({ tab }: { tab: string }) {
   const { p } = useWork();
   if (tab === "dependencies") return <Graph />;
   if (tab === "history") return <History />;
   if (tab === "risks") {
     const s = readiness(p);
+    const hasEstimation = included(p).length > 0;
+    const hasProposal = Boolean(p.doc);
+    const hasApproval = p.links.some(
+      (l) => l.state === "Approved" && l.version === p.version,
+    );
+    const audit = [
+      {
+        stage: "Estimation",
+        ready: hasEstimation,
+        status: hasEstimation ? "Available" : "Review required",
+        href: path(p, "estimation"),
+      },
+      {
+        stage: "Proposal",
+        ready: hasProposal,
+        status: hasProposal ? "Drafted" : "Pending",
+        href: path(p, "documents"),
+      },
+      {
+        stage: "Client approval",
+        ready: hasApproval,
+        status: hasApproval ? "Approved" : "Pending",
+        href: path(p, "approvals"),
+      },
+      {
+        stage: "Development",
+        ready: hasApproval && p.tasks.length > 0,
+        status:
+          hasApproval && p.tasks.length > 0
+            ? "In delivery"
+            : hasApproval
+              ? "Ready for tasks"
+              : "Await approval",
+        href: path(p, "tasks"),
+      },
+    ];
     return (
       <div className="card stack">
         <h2>
@@ -345,10 +585,23 @@ export default function Planning({ tab }: { tab: string }) {
         <p>
           {s.resolved} resolved · {s.total - s.resolved} unresolved
         </p>
-        {questions(p).map((k) => (
+        <div className="auditGrid" aria-label="Pre-development audit">
+          {audit.map((row) => (
+            <Link key={row.stage} href={row.href} className="auditCard">
+              <strong>{row.stage}</strong>
+              <span className={row.ready ? "badge okBadge" : "badge"}>
+                {row.status}
+              </span>
+            </Link>
+          ))}
+        </div>
+        {openQuestions(p).map((k) => (
           <div key={k} className="item">
-            {k} · {["budget", "deadline"].includes(k) ? "High" : "Medium"}
-            <small>{prompts[k]}</small>
+            <div>
+              {humanLabel(k)} ·{" "}
+              {["budget", "deadline"].includes(k) ? "High" : "Medium"}
+              <small>{prompts[k]}</small>
+            </div>
           </div>
         ))}
         {current(p)
@@ -356,20 +609,13 @@ export default function Planning({ tab }: { tab: string }) {
             (x) => x.review !== "Accepted" || x.title.includes("awaiting"),
           )
           .map((r) => (
-            <Link key={r.id} href={path(p)}>
-              {r.change ? "Scope risk" : "Review"} · {r.title}
-              <small>{r.quote}</small>
+            <Link key={r.id} className="item" href={path(p)}>
+              <div>
+                {r.change ? "Scope risk" : "Review"} · {r.title}
+                <small>{r.quote}</small>
+              </div>
             </Link>
           ))}
-        <p>
-          Estimation · {included(p).length ? "Available" : "Review required"} /
-          Proposal · {p.doc ? "Drafted" : "Pending"} / Development ·{" "}
-          {p.links.some(
-            (l) => l.state === "Approved" && l.version === p.version,
-          )
-            ? "Approved"
-            : "Await approval"}
-        </p>
       </div>
     );
   }

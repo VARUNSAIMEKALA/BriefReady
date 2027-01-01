@@ -4,14 +4,32 @@ import { Project, Workspace } from "@/shared/engine";
 import type { Input } from "@/shared/commands";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-export const auth = url && key ? createClient(url, key) : null;
+export const auth =
+  url && key
+    ? createClient(url, key, {
+        auth: {
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      })
+    : null;
 let cachedToken: string | null | undefined;
 if (auth && typeof window !== "undefined") {
   auth.auth.onAuthStateChange((_event, session) => {
     cachedToken = session?.access_token ?? null;
   });
 }
-export type Data = Workspace & { providers: Record<string, boolean> };
+export function clearAuthCache() {
+  cachedToken = null;
+}
+export type Data = Workspace & {
+  providers: Record<string, boolean>;
+  aiLimits?: { requests: number; tokens: number };
+  authProvider?: string;
+  userEmail?: string;
+  userAvatar?: string;
+};
 export type Action = (input: Input) => Promise<Data | undefined>;
 export const Context = createContext<{
   w: Data;
@@ -24,7 +42,8 @@ export async function api<T>(body: unknown, path = "workspace") {
   let jwt: string | null | undefined = null;
   if (path !== "review" && sessionStorage.getItem("mode") !== "demo" && auth) {
     if (cachedToken === undefined)
-      cachedToken = (await auth.auth.getSession()).data.session?.access_token ?? null;
+      cachedToken =
+        (await auth.auth.getSession()).data.session?.access_token ?? null;
     jwt = cachedToken;
   }
   const res = await fetch("/api/" + path, {
@@ -37,6 +56,15 @@ export async function api<T>(body: unknown, path = "workspace") {
     signal: AbortSignal.timeout(30000),
   });
   const json = await res.json();
+  if (
+    res.status === 401 &&
+    path === "workspace" &&
+    typeof window !== "undefined" &&
+    sessionStorage.getItem("mode") !== "demo"
+  ) {
+    clearAuthCache();
+    location.replace("/login?expired=1");
+  }
   if (!json.success) throw Error(json.error.message);
   return json.data as T;
 }

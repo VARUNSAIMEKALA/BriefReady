@@ -86,23 +86,56 @@ function plain(part: Part): string {
   return part.parts?.map(plain).join("\n") || "";
 }
 
-export async function sync(id: string, pid: string, thread: string) {
-  const w = await load(id);
-  const p = w.projects.find((x) => x.id === pid);
-  if (!p) throw new Failure("Unknown project", 404);
+export async function gmailGrant(id: string, revoke = false) {
   const { data } = await admin()
     .from("integrations")
     .select("secret")
     .eq("workspace_id", id)
     .eq("provider", "gmail")
     .maybeSingle();
-  if (!data) throw new Failure("Connect Gmail first");
-  const token = (
+  if (!data) throw new Failure("Disconnected · connect Gmail first");
+  const refresh = open(data.secret);
+  if (revoke) {
+    const res = await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      body: new URLSearchParams({ token: refresh }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok && res.status !== 400)
+      throw new Failure(
+        "Revocation failed. Retry or revoke in Google settings.",
+      );
+    return "";
+  }
+  return (
     await exchange({
       grant_type: "refresh_token",
-      refresh_token: open(data.secret),
+      refresh_token: refresh,
     })
-  ).access_token;
+  ).access_token as string;
+}
+
+export async function gmailThreads(id: string, email: string) {
+  const token = await gmailGrant(id);
+  const result = await call(
+    gmail +
+      "threads?maxResults=25&q=" +
+      encodeURIComponent("from:" + email + " -in:spam -in:trash"),
+    token,
+  );
+  return ((result.threads || []) as { id: string; snippet?: string }[]).map(
+    (t) => ({
+      id: t.id,
+      title: t.snippet || "Open selected conversation",
+    }),
+  );
+}
+
+export async function sync(id: string, pid: string, thread: string) {
+  const w = await load(id);
+  const p = w.projects.find((x) => x.id === pid);
+  if (!p) throw new Failure("Unknown project", 404);
+  const token = await gmailGrant(id);
   const result = await call(
     gmail + "threads/" + encodeURIComponent(thread) + "?format=full",
     token,
