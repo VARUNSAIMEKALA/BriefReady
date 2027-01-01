@@ -43,8 +43,10 @@ export async function generateMetadata({
   params: Promise<{ path: string[] }>;
 }): Promise<Metadata> {
   const { path } = await params;
-  const label = TITLES[path[0] || ""];
-  return { title: label ? label + " — BriefReady" : "BriefReady" };
+  const route = path[0] || "";
+  const label = TITLES[route];
+  if (label) return { title: label + " — BriefReady" };
+  return { title: "Page not found — BriefReady" };
 }
 
 export default async function Page({

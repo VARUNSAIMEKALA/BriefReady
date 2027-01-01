@@ -568,7 +568,14 @@ export function Directory({ clients, id }: { clients: boolean; id?: string }) {
               </div>
               {clients && (
                 <details style={{ padding: "8px 0 0", border: 0 }}>
-                  <summary style={{ fontWeight: 500, fontSize: 13 }}>
+                  <summary
+                    style={{
+                      fontWeight: 500,
+                      fontSize: 13,
+                      whiteSpace: "nowrap",
+                      width: "fit-content",
+                    }}
+                  >
                     Contact details
                   </summary>
                   <form

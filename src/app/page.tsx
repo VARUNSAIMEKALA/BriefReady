@@ -335,7 +335,7 @@ export default function Landing() {
             <h1>
               Turn client chats{" "}
               <br />
-              into{" "}
+              {"into\u00a0"}
               <em>
                 clear briefs.
                 <svg
